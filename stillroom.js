@@ -82,10 +82,9 @@ function meterTick(now) {
   const fps = perf.frames * 1000 / (now - perf.t0); perf.frames = 0; perf.t0 = now;
   let vid = 'uit';
   if (videoEl && videoEl.getVideoPlaybackQuality) { const q = videoEl.getVideoPlaybackQuality(); const tot = q.totalVideoFrames - perf.vTot0, drop = q.droppedVideoFrames - perf.vDrop0; perf.vTot0 = q.totalVideoFrames; perf.vDrop0 = q.droppedVideoFrames; vid = `${tot} beelden/s, ${drop} overgeslagen`; }
-  meterEl.textContent = `Modus: ${videoEl ? 'video' : 'foto'}   (↑ wissel)\nAnimatie: ${fps.toFixed(0)} fps\nVideo: ${vid}\nResolutie live laag: ${Math.round(gov.scale * 100)}%`;
+  meterEl.textContent = `Animatie: ${fps.toFixed(0)} fps\nVideo: ${vid}\nResolutie live laag: ${Math.round(gov.scale * 100)}%`;
 }
 addEventListener('keydown', e => {
-  if (e.key === 'ArrowUp') { setVideo(!videoEl); e.preventDefault(); }
   if (e.key === 'ArrowDown') { meterEl.style.display = meterEl.style.display === 'none' ? 'block' : 'none'; perf.frames = 0; perf.t0 = performance.now(); e.preventDefault(); }
 });
 const rayEls = [el('q ray'), el('q ray r2'), el('q ray r3')];
@@ -176,7 +175,7 @@ const ready = Promise.all([
 ]).then(() => {
   cloudsEl.firstChild.style.backgroundImage = `url(lr_clouds.png?v=${V})`;
   woofEls.forEach(e => { e.style.backgroundImage = `url(lr_still.webp?v=${V})`; });
-  if (new URL(import.meta.url).searchParams.get('loop') || LS('lr:video') === '1') setVideo(true);
+  LS('lr:video', '0');   // photo mode only
   resize(); buildDecks(); buildLife(); live = true; setReady(); loadEl && loadEl.remove();
 });
 
