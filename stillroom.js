@@ -68,7 +68,8 @@ if (videoEl) {
 const rayEls = [el('q ray'), el('q ray r2'), el('q ray r3')];
 const woofEls = [el('woof'), el('woof')];
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', alpha: true, premultipliedAlpha: true });
+const TV = document.documentElement.classList.contains('tv') || /ListeningRoomTV/.test(navigator.userAgent);
+const renderer = new THREE.WebGLRenderer({ antialias: !TV, powerPreference: 'high-performance', alpha: true, premultipliedAlpha: true });
 renderer.setPixelRatio(1); renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping; renderer.setClearColor(0x000000, 0);
 stage.appendChild(renderer.domElement);
 // records and sleeves are real HTML elements in 3D (covers load like normal images: no CORS trouble, crisp, compositor-smooth)
@@ -81,7 +82,7 @@ const ASPECT = 16 / 9, HFOV = 50;
 const cam = new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(HFOV / 2)) / ASPECT)), ASPECT, 0.1, 200);
 cam.position.set(0, 7.6, 6.6); cam.lookAt(0, 2.7, -2.4); cam.updateMatrixWorld();   // looking down onto the decks
 let SW = 0, SH = 0;
-const gov = { scale: 1, ema: 16.7, bad: 0, good: 0 };
+const gov = { scale: TV ? 0.6 : 1, ema: 16.7, bad: 0, good: 0 };
 const toScreen = p => { const q = p.clone().project(cam); return [(q.x + 1) / 2 * SW, (1 - q.y) / 2 * SH]; };
 // CSS matrix3d that maps a w×h element onto four projected screen points (TL, TR, BR, BL)
 function fitQuad(e, w, h, P) {
@@ -200,7 +201,7 @@ const life = { clouds: null, dust: null, dustV: null, steam: [], leds: [], halo:
 function softDot(size = 64, a = 1) { return tex(canvas(size, size, (g, w) => { const gr = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); gr.addColorStop(0, `rgba(255,255,255,${a})`); gr.addColorStop(0.4, `rgba(255,255,255,${a * 0.45})`); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, w); })); }
 function buildLife() {
   // dust motes
-  const N = 170, pos = new Float32Array(N * 3), seed = [];
+  const N = TV ? 90 : 170, pos = new Float32Array(N * 3), seed = [];
   for (let i = 0; i < N; i++) { const s = Math.random(); const base = v3(-3.2 + Math.random() * 6.4, 2.0 + Math.random() * 6.0, -4.6).addScaledVector(SUN_DIR, s * 9);
     seed.push({ b: base, ph: Math.random() * 6.3, sp: 0.15 + Math.random() * 0.25, r: 0.15 + Math.random() * 0.35 }); pos.set(base.toArray(), i * 3); }
   const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -278,9 +279,11 @@ async function swapTo(rec) {
 
 /* ================= loop ================= */
 const clock = new THREE.Clock();
+let odd = false;
 function loop() {
   requestAnimationFrame(loop);
-  const dt = Math.min(clock.getDelta(), 0.05), t = performance.now() / 1000;
+  if (TV && (odd = !odd)) return;      // TV: 30 fps for the live layer, matching the 30 fps room video (leaves the GPU room to decode)
+  const dt = Math.min(clock.getDelta(), 0.08), t = performance.now() / 1000;
   for (let i = tweens.length - 1; i >= 0; i--) { const tw = tweens[i]; tw.t += dt * 1000; const p = Math.min(1, tw.t / tw.dur); tw.fn(tw.e(p)); if (p >= 1) { tweens.splice(i, 1); tw.res(); } }
   if (playing) beatPh = (beatPh + dt * bpm / 60) % 1;
   const kick = playing ? Math.pow(Math.max(0, Math.cos(beatPh * Math.PI * 2)), 10) : 0;
@@ -288,7 +291,7 @@ function loop() {
   if (!live || !host.offsetParent) return;
   // quality governor: if frames take too long, draw the live layer at a lower resolution (and thin out the dust)
   gov.ema += (dt * 1000 - gov.ema) * 0.05;
-  if (gov.ema > 21) { if (++gov.bad > 120 && gov.scale > 0.5 && !tweens.length) { gov.scale = Math.max(0.5, gov.scale - 0.17); gov.bad = 0; resize(); if (life.dust) life.dust.geometry.setDrawRange(0, Math.round(170 * (0.4 + gov.scale * 0.6))); } } else gov.bad = 0;
+  if (gov.ema > (TV ? 38 : 21)) { if (++gov.bad > 120 && gov.scale > 0.5 && !tweens.length) { gov.scale = Math.max(0.5, gov.scale - 0.17); gov.bad = 0; resize(); if (life.dust) life.dust.geometry.setDrawRange(0, Math.round((TV ? 90 : 170) * (0.4 + gov.scale * 0.6))); } } else gov.bad = 0;
   animateLife(t, dt, kick);
   renderer.render(scene, cam); css3d.render(css3dScene, cam); css3dTop.render(css3dTopScene, cam);
 }
