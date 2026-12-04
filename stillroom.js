@@ -30,6 +30,7 @@ css.textContent = `
 #lrStage .still{width:100%;height:100%;object-fit:cover}
 #lrStage .woof{border-radius:50%;background-repeat:no-repeat;will-change:transform}
 #lrStage canvas{width:100%;height:100%}
+html.nativevideo,html.nativevideo body,html.nativevideo #lrStage{background:transparent!important}
 #lrStage .arms{width:100%;height:100%}
 .lrSleeve{width:224px;height:224px;border-radius:5px;overflow:hidden;background:#2b2a28 center/cover no-repeat}
 .lrSleeve .t{position:absolute;left:14px;bottom:16px;right:14px;font:700 17px/1.15 system-ui,sans-serif;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.4)}
@@ -72,6 +73,13 @@ function setVideo(on) {
     [cloudsEl, cityEl, treesEl].forEach(e => e.style.display = ''); videoEl.pause(); videoEl.removeAttribute('src'); videoEl.load(); videoEl.remove(); videoEl = null;
   }
 }
+// TV app with a native video player underneath: when it's on screen, make the page see-through there
+function nativeVideo(on) {
+  document.documentElement.classList.toggle('nativevideo', on);
+  [stillEl, cloudsEl, cityEl, treesEl].forEach(e => e.style.visibility = on ? 'hidden' : '');
+}
+window.lrNativeVideo = nativeVideo;
+if (window.LRNative) { const poll = setInterval(() => { try { if (LRNative.videoPlaying()) { nativeVideo(true); clearInterval(poll); } } catch (e) { clearInterval(poll); } }, 400); }
 // ↓ on the remote: a small meter that shows how smooth the TV runs
 const meterEl = document.createElement('div');
 meterEl.style.cssText = 'position:fixed;right:2vw;top:2vh;z-index:50;padding:1vh 1.4vh;border-radius:1vh;background:rgba(20,14,10,.72);color:#fff;font:600 2.2vh/1.35 system-ui,sans-serif;display:none;white-space:pre';
@@ -80,7 +88,7 @@ const perf = { frames: 0, t0: performance.now(), vDrop0: 0, vTot0: 0 };
 function meterTick(now) {
   perf.frames++; if (meterEl.style.display === 'none' || now - perf.t0 < 1000) return;
   const fps = perf.frames * 1000 / (now - perf.t0); perf.frames = 0; perf.t0 = now;
-  let vid = 'uit';
+  let vid = window.LRNative ? (document.documentElement.classList.contains('nativevideo') ? 'eigen TV-speler' : 'TV-speler start…') : 'uit';
   if (videoEl && videoEl.getVideoPlaybackQuality) { const q = videoEl.getVideoPlaybackQuality(); const tot = q.totalVideoFrames - perf.vTot0, drop = q.droppedVideoFrames - perf.vDrop0; perf.vTot0 = q.totalVideoFrames; perf.vDrop0 = q.droppedVideoFrames; vid = `${tot} beelden/s, ${drop} overgeslagen`; }
   meterEl.textContent = `Animatie: ${fps.toFixed(0)} fps\nVideo: ${vid}\nResolutie live laag: ${Math.round(gov.scale * 100)}%`;
 }

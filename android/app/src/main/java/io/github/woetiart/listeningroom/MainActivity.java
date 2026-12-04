@@ -1,43 +1,107 @@
 package io.github.woetiart.listeningroom;
 
 import android.app.Activity;
+import android.graphics.Color;
+import android.media.MediaPlayer;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.KeyEvent;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 
-/** Full-screen WebView around the Listening Room web app, made for Google TV. */
+/**
+ * Google TV wrapper for the Listening Room.
+ * The room video plays in the TV's own video player on a SurfaceView at the bottom (straight from the
+ * video chip to the screen, like Netflix); the web page with the records, covers and dust lies on top, transparent.
+ */
 public class MainActivity extends Activity {
-    private static final String URL = "https://woetiart-source.github.io/listening-room/?tv=1";
+    private static final String BASE = "https://woetiart-source.github.io/listening-room/";
+    private static final String URL = BASE + "?tv=1";
+    private static final String VIDEO = BASE + "lr_loop.mp4";
     private WebView web;
+    private SurfaceView surface;
+    private MediaPlayer player;
+    private volatile boolean videoPlaying = false;
+
+    /** Lets the page ask whether the native room video is on screen (then it hides its own still). */
+    public class Bridge {
+        @JavascriptInterface public boolean videoPlaying() { return videoPlaying; }
+    }
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         // the visualizer is meant to stay on: never let the screen sleep or the screensaver take over
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0xFF1E1A17);
+
+        surface = new SurfaceView(this);
+        root.addView(surface, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        surface.getHolder().addCallback(new SurfaceHolder.Callback() {
+            @Override public void surfaceCreated(SurfaceHolder h) { startVideo(h); }
+            @Override public void surfaceChanged(SurfaceHolder h, int f, int w, int hh) {}
+            @Override public void surfaceDestroyed(SurfaceHolder h) { stopVideo(); }
+        });
+
         web = new WebView(this);
-        // no extra View layer: WebView draws straight to the screen (a HARDWARE layer adds a full-screen copy every frame)
-        web.setBackgroundColor(0xFF1E1A17);
+        web.setBackgroundColor(Color.TRANSPARENT);   // the video shows through wherever the page is transparent
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
-        s.setUserAgentString(s.getUserAgentString() + " ListeningRoomTV");
+        s.setUserAgentString(s.getUserAgentString() + " ListeningRoomTV LRNativeVideo");
+        web.addJavascriptInterface(new Bridge(), "LRNative");
         web.setWebViewClient(new WebViewClient());
         web.setWebChromeClient(new WebChromeClient());
         web.setFocusable(true);
         web.setFocusableInTouchMode(true);
-        setContentView(web);
+        root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        setContentView(root);
         if (state != null) web.restoreState(state); else web.loadUrl(URL);
         web.requestFocus();
         hideBars();
+    }
+
+    private void startVideo(SurfaceHolder h) {
+        stopVideo();
+        try {
+            player = new MediaPlayer();
+            player.setDataSource(this, Uri.parse(VIDEO));
+            player.setDisplay(h);
+            player.setLooping(true);
+            player.setVolume(0f, 0f);
+            player.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING);
+            player.setOnPreparedListener(MediaPlayer::start);
+            player.setOnInfoListener((mp, what, extra) -> {
+                if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) videoPlaying = true;
+                return false;
+            });
+            player.setOnErrorListener((mp, what, extra) -> {
+                videoPlaying = false;   // the page keeps (or brings back) its own still
+                web.post(() -> web.evaluateJavascript("window.lrNativeVideo && lrNativeVideo(false)", null));
+                return true;
+            });
+            player.prepareAsync();
+        } catch (Exception e) {
+            videoPlaying = false;
+        }
+    }
+
+    private void stopVideo() {
+        videoPlaying = false;
+        if (player != null) { try { player.release(); } catch (Exception ignored) {} player = null; }
     }
 
     private void hideBars() {
@@ -45,8 +109,9 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); hideBars(); }
-    @Override protected void onPause() { web.onPause(); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); web.onResume(); hideBars(); if (player != null && !player.isPlaying()) try { player.start(); } catch (Exception ignored) {} }
+    @Override protected void onPause() { web.onPause(); if (player != null) try { player.pause(); } catch (Exception ignored) {} super.onPause(); }
+    @Override protected void onDestroy() { stopVideo(); super.onDestroy(); }
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
