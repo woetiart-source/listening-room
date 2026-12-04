@@ -3,6 +3,7 @@
 // the sun shafts) and runs on the browser's compositor; WebGL only draws the few small things that really move
 // (records, sleeves, dust, steam, candle glow, meters) on a transparent canvas on top.
 import * as THREE from 'three';
+import { CSS3DRenderer, CSS3DObject } from 'three/addons/renderers/CSS3DRenderer.js';
 
 const V = new URL(import.meta.url).searchParams.get('v') || '1';
 const host = document.getElementById('room');
@@ -28,7 +29,18 @@ css.textContent = `
 @keyframes lrBreathe{from{opacity:.55}to{opacity:1}}
 #lrStage .still{width:100%;height:100%}
 #lrStage .woof{border-radius:50%;background-repeat:no-repeat;will-change:transform}
-#lrStage canvas{width:100%;height:100%}`;
+#lrStage canvas{width:100%;height:100%}
+#lrStage .arms{width:100%;height:100%}
+.lrSleeve{width:224px;height:224px;border-radius:2px;background:#2b2a28 center/cover no-repeat;box-shadow:0 0 0 1px rgba(0,0,0,.25) inset}
+.lrSleeve .t{position:absolute;left:14px;bottom:16px;right:14px;font:700 17px/1.15 system-ui,sans-serif;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.4)}
+.lrSleeve .t small{display:block;font-weight:500;font-size:11px;opacity:.85}
+.lrSleeve img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:2px}
+.lrDisc{width:200px;height:200px;border-radius:50%;
+  background:conic-gradient(from 20deg,rgba(255,255,255,0) 0deg,rgba(255,255,255,.10) 30deg,rgba(255,255,255,0) 70deg,rgba(255,255,255,0) 200deg,rgba(255,255,255,.08) 230deg,rgba(255,255,255,0) 270deg),
+  repeating-radial-gradient(circle,#161616 0 1.6px,#202020 1.6px 2.6px);box-shadow:0 0 0 1px #0c0c0c}
+.lrDisc .lab{position:absolute;left:60px;top:60px;width:80px;height:80px;border-radius:50%;overflow:hidden;background:#ddd center/cover}
+.lrDisc .lab img{width:100%;height:100%;object-fit:cover}
+.lrDisc .lab:after{content:'';position:absolute;left:37px;top:37px;width:6px;height:6px;border-radius:50%;background:#111}`;
 document.head.appendChild(css);
 const stage = document.createElement('div'); stage.id = 'lrStage'; host.prepend(stage);
 const el = (cls, tag = 'div') => { const e = document.createElement(tag); e.className = cls; stage.appendChild(e); return e; };
@@ -42,6 +54,10 @@ const woofEls = [el('woof'), el('woof')];
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', alpha: true, premultipliedAlpha: true });
 renderer.setPixelRatio(1); renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping; renderer.setClearColor(0x000000, 0);
 stage.appendChild(renderer.domElement);
+// records and sleeves are real HTML elements in 3D (covers load like normal images: no CORS trouble, crisp, compositor-smooth)
+const css3d = new CSS3DRenderer(); stage.appendChild(css3d.domElement);
+const css3dScene = new THREE.Scene();
+const armsEl = el('arms', 'img');   // the tonearms, cut out of the render, stay on top of the records
 const ASPECT = 16 / 9, HFOV = 60;
 const cam = new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(HFOV / 2)) / ASPECT)), ASPECT, 0.1, 200);
 cam.position.set(0, 8.0, 7.8); cam.lookAt(0, 2.8, -2.4); cam.updateMatrixWorld();   // looking down onto the decks
@@ -83,7 +99,7 @@ function resize() {
   let cw = w, ch = w / ASPECT; if (ch < h) { ch = h; cw = h * ASPECT; }          // cover the screen
   SW = cw; SH = ch; stage.style.width = cw + 'px'; stage.style.height = ch + 'px';
   const px = Math.min(1920 / cw, 2, devicePixelRatio || 1) * gov.scale;          // never more than the 1080p master; lower if the device struggles
-  renderer.setSize(Math.round(cw * px), Math.round(ch * px), false);
+  renderer.setSize(Math.round(cw * px), Math.round(ch * px), false); css3d.setSize(cw, ch);
   layout();
 }
 new ResizeObserver(resize).observe(host);
@@ -113,7 +129,7 @@ const TL = new THREE.TextureLoader();
 const imgReady = (e, src) => new Promise(res => { e.onload = res; e.onerror = res; e.src = src; });
 let live = false;
 const ready = Promise.all([
-  imgReady(stillEl, `lr_still.webp?v=${V}`), imgReady(cityEl, `lr_city.png?v=${V}`), imgReady(treesEl.firstChild, `lr_trees.png?v=${V}`),
+  imgReady(stillEl, `lr_still.webp?v=${V}`), imgReady(armsEl, `lr_arms.png?v=${V}`), imgReady(cityEl, `lr_city.png?v=${V}`), imgReady(treesEl.firstChild, `lr_trees.png?v=${V}`),
 ]).then(() => {
   cloudsEl.firstChild.style.backgroundImage = `url(lr_clouds.png?v=${V})`;
   woofEls.forEach(e => { e.style.backgroundImage = `url(lr_still.webp?v=${V})`; });
@@ -122,36 +138,32 @@ const ready = Promise.all([
 
 /* ================= decks, records, sleeves ================= */
 const decks = []; let xfader = null, xf0 = 0;
-const grooves = tex(canvas(512, 512, (g, w) => {
-  g.fillStyle = '#111'; g.beginPath(); g.arc(256, 256, 256, 0, 7); g.fill();
-  for (let r = 90; r < 250; r += 3) { g.strokeStyle = `rgba(255,255,255,${0.03 + (r % 21 === 0 ? 0.05 : 0)})`; g.beginPath(); g.arc(256, 256, r, 0, 7); g.stroke(); }
-  const sh = g.createLinearGradient(0, 0, 512, 512); sh.addColorStop(0.35, 'rgba(255,255,255,0)'); sh.addColorStop(0.5, 'rgba(255,255,255,.12)'); sh.addColorStop(0.65, 'rgba(255,255,255,0)');
-  g.fillStyle = sh; g.beginPath(); g.arc(256, 256, 250, 0, 7); g.fill();
-}));
+const PX = 0.005;   // 1 css px = 0.005 world units
+function coverInto(box, rec) {
+  box.style.background = `linear-gradient(135deg, ${rec.c1 || '#c9714b'}, ${rec.c2 || '#2b2a28'})`;
+  if (rec.cover) { const im = new Image(); im.decoding = 'async'; im.onerror = () => im.remove(); im.src = rec.cover; box.appendChild(im); }
+}
 function makeDisc(rec) {
-  const g = new THREE.Group();
-  const vin = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.02, 64), [L('#151515'), new THREE.MeshBasicMaterial({ map: grooves, transparent: true }), L('#151515')]);
-  const lab = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.024, 40), [L('#ddd'), new THREE.MeshBasicMaterial({ map: coverTex(rec) }), L('#ddd')]);
-  g.add(vin); g.add(lab); g.userData.rec = rec; return g;
+  const e = document.createElement('div'); e.className = 'lrDisc';
+  const lab = document.createElement('div'); lab.className = 'lab'; coverInto(lab, rec); e.appendChild(lab);
+  const o = new CSS3DObject(e); o.scale.setScalar(PX); o.userData.rec = rec; o.userData.spin = 0; css3dScene.add(o); return o;
 }
 function makeSleeve(rec) {
-  const ct = coverTex(rec), front = new THREE.MeshBasicMaterial({ map: ct }), edge = L(rec.c1 || '#cfc3ae');
-  const m = new THREE.Mesh(new THREE.BoxGeometry(1.12, 1.12, 0.035), [edge, edge, edge, edge, front, front]); m.userData.rec = rec; return m;
+  const e = document.createElement('div'); e.className = 'lrSleeve';
+  const t = document.createElement('div'); t.className = 't'; t.innerHTML = `${esc(rec.title || '')}<small>${esc(rec.artist || '')}</small>`; e.appendChild(t);
+  coverInto(e, rec);
+  const o = new CSS3DObject(e); o.scale.setScalar(PX); o.userData.rec = rec; css3dScene.add(o); return o;
 }
+const esc = x => String(x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const FLAT = new THREE.Euler(-Math.PI / 2, 0, 0);
 function buildDecks() {
   // the platters are part of the rendered still; records ride on top of them in the live layer
   for (const x of [-1.42, 1.18]) decks.push({ pos: v3(x, 2.605, -2.35), disc: null, spin: 0, speed: 0, target: 0 });
   xfader = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.08), L('#d9d6cf')); xfader.position.set(0, 2.6, -1.83); scene.add(xfader); xf0 = 0;
-  // tonearms sit above the records: invisible occluders so the arm (in the still) stays in front
-  const occ = new THREE.MeshBasicMaterial({ colorWrite: false });
-  for (const x of [-1.3, 1.3]) {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.9), occ); arm.position.set(x + 0.42, 2.68, -2.45); arm.rotation.y = 0.35; arm.renderOrder = -1; scene.add(arm);
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.12, 16), occ); base.position.set(x + 0.55, 2.62, -2.75); base.renderOrder = -1; scene.add(base);
-  }
 }
 function putDisc(k, rec) {
-  const d = decks[k]; if (!d) return; if (d.disc) scene.remove(d.disc);
-  d.disc = makeDisc(rec); d.disc.position.copy(d.pos).add(v3(0, 0.04, 0)); scene.add(d.disc);
+  const d = decks[k]; if (!d) return; if (d.disc) css3dScene.remove(d.disc);
+  d.disc = makeDisc(rec); d.disc.position.copy(d.pos).add(v3(0, 0.035, 0));
 }
 
 
@@ -205,23 +217,29 @@ const isReady = new Promise(r => readyRes = r); function setReady() { readyRes()
 const SLEEVE_SPOT = () => v3(2.75, 2.99, -2.23);  // on the little 'now playing' stand at the end of the table
 const SLEEVE_ROT = () => new THREE.Euler(-0.2, -0.3, 0, 'YXZ');
 function standSleeve(rec, k) {
-  const sl = makeSleeve(rec); sl.position.copy(SLEEVE_SPOT(k)); sl.rotation.copy(SLEEVE_ROT()); scene.add(sl); return sl;
+  const sl = makeSleeve(rec); sl.position.copy(SLEEVE_SPOT(k)); sl.rotation.copy(SLEEVE_ROT()); return sl;
 }
 // the new record floats in, slides out of its sleeve onto the free deck, then the crossfader moves over
 async function swapTo(rec) {
   const k = 1 - active, d = decks[k]; if (!d) return;
-  if (d.disc) { const old = d.disc; d.disc = null; await tween(420, p => { old.position.y = d.pos.y + 0.04 + p * 0.6; old.scale.setScalar(1 - p); }); scene.remove(old); }
-  const sl = makeSleeve(rec); const from = v3(-2.2, 1.5, -0.8), hover = d.pos.clone().add(v3(0, 1.3, -0.25));
-  sl.position.copy(from); scene.add(sl);
-  await tween(1100, p => { sl.position.lerpVectors(from, hover, p); sl.position.y += Math.sin(p * Math.PI) * 0.8; sl.rotation.set(0, (1 - p) * 0.9, Math.sin(p * Math.PI) * 0.2); });
-  const disc = makeDisc(rec); disc.position.copy(sl.position); disc.rotation.set(Math.PI / 2, 0, 0); scene.add(disc);
-  await tween(600, p => { disc.position.x = sl.position.x + (k ? -1 : 1) * p * 0.95; disc.rotation.z = p * 2; });
-  const p0 = disc.position.clone(), to = d.pos.clone().add(v3(0, 0.04, 0)), q0 = disc.quaternion.clone(), q1 = new THREE.Quaternion();
+  if (d.disc) { const old = d.disc; d.disc = null; const y0 = old.position.y;
+    await tween(420, p => { old.position.y = y0 + p * 0.6; old.scale.setScalar(PX * (1 - p * 0.9)); old.element.style.opacity = 1 - p; }); css3dScene.remove(old); }
+  // 1. the sleeve rises out of the crate and floats over the free deck, facing you
+  const sl = makeSleeve(rec); const from = v3(-2.2, 1.5, -0.8), hover = d.pos.clone().add(v3(0, 1.25, 0.15));
+  sl.position.copy(from); sl.element.style.opacity = 0;
+  await tween(1100, p => { sl.position.lerpVectors(from, hover, p); sl.position.y += Math.sin(p * Math.PI) * 0.7; sl.rotation.set(0, (1 - p) * 0.9, Math.sin(p * Math.PI) * 0.15); sl.element.style.opacity = Math.min(1, p * 4); });
+  // 2. the record slides out sideways from behind the sleeve's front
+  const disc = makeDisc(rec); disc.position.copy(sl.position).add(v3(0, 0, -0.012)); disc.rotation.set(0, 0, 0);
+  const dir = k ? -1 : 1, dx0 = disc.position.x;
+  await tween(700, p => { disc.position.x = dx0 + dir * p * 1.02; disc.rotation.z = -dir * p * 1.4; });
+  // 3. record lays down on the platter, sleeve goes to the stand, the old sleeve fades
+  const p0 = disc.position.clone(), to = d.pos.clone().add(v3(0, 0.035, 0)), q0 = disc.quaternion.clone(), q1 = new THREE.Quaternion().setFromEuler(FLAT);
   const s0 = sl.position.clone(), sq0 = sl.quaternion.clone(), sTo = SLEEVE_SPOT(k), sq1 = new THREE.Quaternion().setFromEuler(SLEEVE_ROT());
   const old = standing;
-  await tween(900, p => { disc.position.lerpVectors(p0, to, p); disc.position.y += Math.sin(p * Math.PI) * 0.3; disc.quaternion.slerpQuaternions(q0, q1, p);
-    sl.position.lerpVectors(s0, sTo, p); sl.position.y += Math.sin(p * Math.PI) * 0.4; sl.quaternion.slerpQuaternions(sq0, sq1, p); if (old) old.scale.setScalar(1 - p); });
-  if (old) scene.remove(old); standing = sl; d.disc = disc;
+  await tween(950, p => { disc.position.lerpVectors(p0, to, p); disc.position.y += Math.sin(p * Math.PI) * 0.25; disc.quaternion.slerpQuaternions(q0, q1, p);
+    sl.position.lerpVectors(s0, sTo, p); sl.position.y += Math.sin(p * Math.PI) * 0.35; sl.quaternion.slerpQuaternions(sq0, sq1, p);
+    if (old) old.element.style.opacity = 1 - p; });
+  if (old) css3dScene.remove(old); standing = sl; disc.userData.spin = 0; d.disc = disc;
   // crossfade
   const x0 = xfader ? xfader.position.x : 0, x1 = xf0 + (k ? 0.22 : -0.22);
   d.target = 1;
@@ -238,13 +256,13 @@ function loop() {
   for (let i = tweens.length - 1; i >= 0; i--) { const tw = tweens[i]; tw.t += dt * 1000; const p = Math.min(1, tw.t / tw.dur); tw.fn(tw.e(p)); if (p >= 1) { tweens.splice(i, 1); tw.res(); } }
   if (playing) beatPh = (beatPh + dt * bpm / 60) % 1;
   const kick = playing ? Math.pow(Math.max(0, Math.cos(beatPh * Math.PI * 2)), 10) : 0;
-  decks.forEach(d => { const want = playing ? d.target : 0; d.speed += (want - d.speed) * Math.min(1, dt * 2.2); d.spin += d.speed * dt * 3.49; if (d.disc) d.disc.rotation.y = -d.spin; });
+  decks.forEach(d => { const want = playing ? d.target : 0; d.speed += (want - d.speed) * Math.min(1, dt * 2.2); d.spin += d.speed * dt * 3.49; if (d.disc) d.disc.rotation.set(-Math.PI / 2, 0, -d.spin); });
   if (!live || !host.offsetParent) return;
   // quality governor: if frames take too long, draw the live layer at a lower resolution (and thin out the dust)
   gov.ema += (dt * 1000 - gov.ema) * 0.05;
-  if (gov.ema > 21) { if (++gov.bad > 120 && gov.scale > 0.5) { gov.scale = Math.max(0.5, gov.scale - 0.17); gov.bad = 0; resize(); if (life.dust) life.dust.geometry.setDrawRange(0, Math.round(170 * (0.4 + gov.scale * 0.6))); } } else gov.bad = 0;
+  if (gov.ema > 21) { if (++gov.bad > 120 && gov.scale > 0.5 && !tweens.length) { gov.scale = Math.max(0.5, gov.scale - 0.17); gov.bad = 0; resize(); if (life.dust) life.dust.geometry.setDrawRange(0, Math.round(170 * (0.4 + gov.scale * 0.6))); } } else gov.bad = 0;
   animateLife(t, dt, kick);
-  renderer.render(scene, cam);
+  renderer.render(scene, cam); css3d.render(css3dScene, cam);
 }
 loop();
 
