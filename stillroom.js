@@ -75,6 +75,8 @@ stage.appendChild(renderer.domElement);
 const css3d = new CSS3DRenderer(); stage.appendChild(css3d.domElement);
 const css3dScene = new THREE.Scene();
 const armsEl = el('arms', 'img');   // the tonearms, cut out of the render, stay on top of the records
+const css3dTop = new CSS3DRenderer(); stage.appendChild(css3dTop.domElement);   // sleeves fly above the tonearms
+const css3dTopScene = new THREE.Scene();
 const ASPECT = 16 / 9, HFOV = 50;
 const cam = new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(HFOV / 2)) / ASPECT)), ASPECT, 0.1, 200);
 cam.position.set(0, 7.6, 6.6); cam.lookAt(0, 2.7, -2.4); cam.updateMatrixWorld();   // looking down onto the decks
@@ -116,7 +118,7 @@ function resize() {
   let cw = w, ch = w / ASPECT; if (ch < h) { ch = h; cw = h * ASPECT; }          // cover the screen
   SW = cw; SH = ch; stage.style.width = cw + 'px'; stage.style.height = ch + 'px';
   const px = Math.min(1920 / cw, 2, devicePixelRatio || 1) * gov.scale;          // never more than the 1080p master; lower if the device struggles
-  renderer.setSize(Math.round(cw * px), Math.round(ch * px), false); css3d.setSize(cw, ch);
+  renderer.setSize(Math.round(cw * px), Math.round(ch * px), false); css3d.setSize(cw, ch); css3dTop.setSize(cw, ch);
   layout();
 }
 new ResizeObserver(resize).observe(host);
@@ -175,7 +177,7 @@ function makeSleeve(rec) {
   const e = document.createElement('div'); e.className = 'lrSleeve';
   const t = document.createElement('div'); t.className = 't'; t.innerHTML = `${esc(rec.title || '')}<small>${esc(rec.artist || '')}</small>`; e.appendChild(t);
   coverInto(e, rec);
-  const o = new CSS3DObject(e); o.scale.setScalar(PX); o.userData.rec = rec; css3dScene.add(o); return o;
+  const o = new CSS3DObject(e); o.scale.setScalar(PX); o.userData.rec = rec; css3dTopScene.add(o); return o;
 }
 const esc = x => String(x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const FLAT = new THREE.Euler(-Math.PI / 2, 0, 0);
@@ -265,7 +267,7 @@ async function swapTo(rec) {
   await tween(950, p => { disc.position.lerpVectors(p0, to, p); disc.position.y += Math.sin(p * Math.PI) * 0.25; disc.quaternion.slerpQuaternions(q0, q1, p);
     sl.position.lerpVectors(s0, sTo, p); sl.position.y += Math.sin(p * Math.PI) * 0.35; sl.quaternion.slerpQuaternions(sq0, sq1, p);
     if (old) old.element.style.opacity = 1 - p; });
-  if (old) css3dScene.remove(old); standing = sl; disc.userData.spin = 0; d.disc = disc; d.sheen.visible = true;
+  if (old) css3dTopScene.remove(old); standing = sl; disc.userData.spin = 0; d.disc = disc; d.sheen.visible = true;
   // crossfade
   const x0 = xfader ? xfader.position.x : 0, x1 = xf0 + (k ? 0.22 : -0.22);
   d.target = 1;
@@ -288,7 +290,7 @@ function loop() {
   gov.ema += (dt * 1000 - gov.ema) * 0.05;
   if (gov.ema > 21) { if (++gov.bad > 120 && gov.scale > 0.5 && !tweens.length) { gov.scale = Math.max(0.5, gov.scale - 0.17); gov.bad = 0; resize(); if (life.dust) life.dust.geometry.setDrawRange(0, Math.round(170 * (0.4 + gov.scale * 0.6))); } } else gov.bad = 0;
   animateLife(t, dt, kick);
-  renderer.render(scene, cam); css3d.render(css3dScene, cam);
+  renderer.render(scene, cam); css3d.render(css3dScene, cam); css3dTop.render(css3dTopScene, cam);
 }
 loop();
 
