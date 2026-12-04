@@ -64,8 +64,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:radial-gradient(120% 9
 
 <div id="np" class="glass hide"><img id="npImg" alt=""><div class="t"><small id="npState">Nu op de draaitafel</small><h1 id="npTitle"></h1><h2 id="npSub"></h2>
   <div class="bar"><i id="npBar"></i></div><div class="tm"><span id="npPos">0:00</span><span class="dev" id="npDev"></span><span id="npDur">0:00</span></div></div></div>
-<div id="clock" class="glass"></div>
-<div id="idle" class="glass">Zet iets op in Spotify, de draaitafel staat klaar</div>
+<div id="idle" class="glass">Zet iets op in Spotify, de DJ staat klaar</div>
 
 <div id="pair"><div class="card glass">
   <div class="qr" id="qr"></div>
@@ -85,7 +84,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:radial-gradient(120% 9
 /* ================= config ================= */
 const CLIENT_ID = '379bdac2c0b04cf5836a50d36ef9a2d0';               // Spotify app Client ID (developer.spotify.com/dashboard)
 const REDIRECT = location.origin + location.pathname;
-const SCOPES = 'user-read-playback-state user-read-currently-playing user-read-recently-played';
+const SCOPES = 'user-read-playback-state user-read-currently-playing';
 const RELAY = 'https://ntfy.sh/';   // tiny public relay; the token travels end-to-end encrypted
 const $ = s => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -174,79 +173,53 @@ function pairScreen() {
   setTimeout(() => (CLIENT_ID ? $('#selfLogin') : $('#demoBtn')).focus(), 300);
 }
 
-/* ================= visualizer ================= */
+/* ================= visualizer: the DJ plays your Spotify ================= */
 const R = () => window.Room;
 const roomReady = new Promise(res => { if (window.Room) res(); else addEventListener('roomready', res, { once: true }); });
-const SH = ['deck', 'corner', 'home', 'speak', 'wide', 'corner2'];
-let shot = 0, shotTimer = 0, manualUntil = 0, deckBusy = false;
-async function setupViews() {
-  await roomReady;
-  R().addView('corner2', { target: [1.2, 4.2, -2.4], zoom: 2.1, dir: [0.95, 0.7, 0.9] });
-  R().addView('speak', { target: [-2.9, 1.7, -2.1], zoom: 1.9, dir: [0.5, 0.45, 1.1] });
-  R().addView('idle', { target: [0.4, 3.7, 0.0], zoom: 1.08, dir: [0.66, 0.8, 1.1] });
-  R().setDrift(true); R().fly('idle', 1500);
-}
-function nextShot(dir = 1, dur = 5200) {
-  if (deckBusy) return; shot = (shot + dir + SH.length) % SH.length; R() && R().fly(SH[shot], dur);
-}
-function camLoop() {
-  clearInterval(shotTimer);
-  shotTimer = setInterval(() => { if (Date.now() < manualUntil || deckBusy) return; if (cur.playing) nextShot(1); else R() && R().fly('idle', 6000); }, 24000);
-}
 const palette = ['#c9714b', '#5b7a8c', '#d3a74a', '#7c5c8a', '#4f7a5a', '#b4533f', '#3e4a63', '#d8c49a'];
 const hashC = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return palette[Math.abs(h) % palette.length]; };
-const recOf = a => ({ title: a.name, artist: a.artist, cover: a.cover, c1: hashC(a.name), c2: '#2b2a28' });
-function fillShelves(albums) {
-  if (!albums.length || !R()) return;
-  const cubs = [0, 1, 2].map(k => {
-    const list = albums.filter((_, i) => i % 3 === k); const pick = list.length ? list : albums;
-    const spines = []; for (let i = 0; i < 40; i++) { const a = pick[i % pick.length]; spines.push({ color: hashC(a.name + i), cover: a.cover }); }
-    return { genre: '', count: Math.min(40, 14 + pick.length * 3), spines, lean: pick.slice(0, 2).map(recOf), feat: recOf(pick[2] || pick[0]) };
-  });
-  R().setData({ cubs, ledge: albums.slice(1, 6).map(recOf) });
-}
-let cur = { album: null, playing: false, pos: 0, dur: 0, at: 0, track: null };
+let cur = { id: null, playing: false, pos: 0, dur: 0, at: 0, track: null }, prepared = null, npHide = 0;
+function showNP() { const np = $('#np'); np.classList.remove('hide'); clearTimeout(npHide); npHide = setTimeout(() => np.classList.add('hide'), 12000); }
 function paintNP() {
-  const np = $('#np');
-  if (!cur.track) { np.classList.add('hide'); return; }
-  np.classList.remove('hide');
+  if (!cur.track) { $('#np').classList.add('hide'); return; }
   $('#npImg').src = cur.track.cover || ''; $('#npTitle').textContent = cur.track.name;
-  $('#npSub').textContent = `${cur.track.artist} · ${cur.track.album}${cur.track.year ? ' · ' + cur.track.year : ''}`;
+  $('#npSub').textContent = `${cur.track.artist}${cur.track.album ? ' · ' + cur.track.album : ''}`;
   $('#npState').textContent = cur.playing ? 'Nu op de draaitafel' : 'Gepauzeerd';
-  $('#npDev').textContent = cur.device ? '🔊 ' + cur.device : '';
-  $('#npDur').textContent = fmt(cur.dur);
+  $('#npDev').textContent = cur.device ? '🔊 ' + cur.device : ''; $('#npDur').textContent = fmt(cur.dur);
 }
 function tickNP() {
   const pos = cur.playing ? cur.pos + (Date.now() - cur.at) : cur.pos;
   $('#npBar').style.width = (cur.dur ? Math.min(100, pos / cur.dur * 100) : 0) + '%'; $('#npPos').textContent = fmt(Math.min(pos, cur.dur));
-  const d = new Date(); $('#clock').textContent = d.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
 }
-setInterval(tickNP, 500); tickNP();
+setInterval(tickNP, 500);
+const recOf = t => ({ id: t.id, title: t.name, artist: t.artist, cover: t.cover, c1: hashC(t.album || t.name), c2: '#2b2a28' });
 async function applyState(s) {
-  // s: {track:{name,artist,album,albumId,cover,year}, playing, pos, dur, device} or null
-  const was = cur.playing;
-  if (!s || !s.track) { cur.track = null; cur.playing = false; paintNP(); $('#idle').classList.add('on'); await roomReady; R().setPlaying(false); return; }
+  await roomReady;
+  if (!s || !s.track) { if (cur.track) { cur.track = null; paintNP(); } cur.playing = false; R().setPlaying(false); $('#idle').classList.add('on'); return; }
   $('#idle').classList.remove('on');
-  Object.assign(cur, { track: s.track, playing: s.playing, pos: s.pos, dur: s.dur, at: Date.now(), device: s.device });
-  paintNP(); await roomReady;
-  if (s.track.albumId !== cur.album) {
-    cur.album = s.track.albumId; deckBusy = true;
-    try { await R().putOnDeck({ title: s.track.album, artist: s.track.artist, cover: s.track.cover, c1: hashC(s.track.album), c2: '#2b2a28' }, -1); } catch (e) {}
-    deckBusy = false; R().setPlaying(cur.playing); shot = 0; setTimeout(() => { if (!deckBusy) nextShot(1); }, 9000);
-  } else if (was !== s.playing) { R().setPlaying(s.playing); if (!s.playing) R().fly('idle', 5000); }
+  const changed = s.track.id !== cur.id, wasPlaying = cur.playing;
+  Object.assign(cur, { id: s.track.id, track: s.track, playing: s.playing, pos: s.pos, dur: s.dur, at: Date.now(), device: s.device });
+  paintNP(); if (changed || wasPlaying !== s.playing) showNP();
+  R().nowPlaying(recOf(s.track), s.playing);
+  // ~30 s before the end the DJ goes to get the next record from the queue
+  const left = s.dur - s.pos;
+  if (s.playing && left < 32000 && prepared !== s.track.id) { prepared = s.track.id; const nx = await nextInQueue(); if (nx) R().prepareNext(recOf(nx)); }
 }
+let queueFn = null;
+async function nextInQueue() { try { return queueFn ? await queueFn() : null; } catch (e) { return null; } }
 
 /* ---- live: poll Spotify ---- */
 let pollT = 0;
+const trackOf = it => { const al = it.album || it.show || {}, img = (al.images || it.images || [])[0]; return { id: it.id, name: it.name, artist: (it.artists || []).map(a => a.name).join(', ') || (it.show && it.show.publisher) || '', album: al.name || '', cover: img && img.url }; };
 async function poll() {
   clearTimeout(pollT); let wait = document.hidden ? 15000 : 3000;
   try {
     const p = await api('/me/player?additional_types=episode');
     if (!p || !p.item) await applyState(null);
     else {
-      const it = p.item, al = it.album || it.show || {}, img = (al.images || it.images || [])[0];
-      await applyState({ track: { name: it.name, artist: (it.artists || []).map(a => a.name).join(', ') || (it.show && it.show.publisher) || '', album: al.name || '', albumId: al.id || it.id, cover: img && img.url, year: (al.release_date || '').slice(0, 4) }, playing: p.is_playing, pos: p.progress_ms || 0, dur: it.duration_ms || 0, device: p.device && p.device.name });
-      if (p.is_playing && it.duration_ms) wait = Math.min(wait, Math.max(1500, it.duration_ms - (p.progress_ms || 0) + 800));
+      await applyState({ track: trackOf(p.item), playing: p.is_playing, pos: p.progress_ms || 0, dur: p.item.duration_ms || 0, device: p.device && p.device.name });
+      const left = (p.item.duration_ms || 0) - (p.progress_ms || 0);
+      if (p.is_playing && left > 0) wait = Math.min(wait, Math.max(1200, left - 32000 > 0 ? Math.min(wait, left - 31000) : left + 600));
     }
   } catch (e) {
     if (e.wait) wait = e.wait;
@@ -255,16 +228,13 @@ async function poll() {
   }
   pollT = setTimeout(poll, wait);
 }
-async function recent() {
-  try { const j = await api('/me/player/recently-played?limit=50'); const seen = new Set(), albums = [];
-    (j.items || []).forEach(x => { const a = x.track && x.track.album; if (!a || seen.has(a.id)) return; seen.add(a.id); albums.push({ name: a.name, artist: (a.artists || [])[0]?.name || '', cover: (a.images || [])[0]?.url }); });
-    await roomReady; fillShelves(albums);
-  } catch (e) {}
+async function startLive() {
+  queueFn = async () => { const q = await api('/me/player/queue'); const n = q && q.queue && q.queue[0]; return n ? trackOf(n) : null; };
+  poll();
 }
-async function startLive() { await setupViews(); camLoop(); recent(); poll(); setInterval(recent, 30 * 60 * 1000); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && tok && !DEMO) poll(); });
 
-/* ---- demo ---- */
+/* ---- demo: a short fake queue so you can see him dig ---- */
 function demoCover(t, a, c1, c2) {
   const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
   const gr = g.createLinearGradient(0, 0, 512, 512); gr.addColorStop(0, c1); gr.addColorStop(1, c2); g.fillStyle = gr; g.fillRect(0, 0, 512, 512);
@@ -274,21 +244,17 @@ function demoCover(t, a, c1, c2) {
 }
 function startDemo() {
   const A = [['Golden Hour', 'Kaitlyn Aurelia', '#f2b35c', '#c2563a'], ['Night Drive', 'Neon Coast', '#3e4a8a', '#151a33'], ['Slow Sunday', 'The Tea Leaves', '#8fb08a', '#38523e'], ['Velvet Room', 'Mara Jade Trio', '#8a4f6e', '#2b1d2c'], ['Paper Moons', 'Lowlight', '#d8c49a', '#7a6542'], ['Blue Note Rain', 'Otis Grey', '#4f7a9a', '#1d2c3a']]
-    .map(([n, a, c1, c2], i) => ({ id: 'd' + i, name: n, artist: a, cover: demoCover(n, a, c1, c2) }));
-  setupViews().then(() => { fillShelves(A.map(x => ({ name: x.name, artist: x.artist, cover: x.cover }))); camLoop(); });
-  let i = 0, t0 = Date.now(), playing = true; const tracks = ['Intro', 'Warm Static', 'Window Seat', 'Late Bloom', 'Coda'];
-  const step = () => { const a = A[i % A.length], el = Date.now() - t0;
-    applyState({ track: { name: tracks[Math.floor(el / 20000) % tracks.length], artist: a.artist, album: a.name, albumId: a.id, cover: a.cover, year: '2026' }, playing, pos: el % 20000 * 9, dur: 180000, device: 'Woonkamer' }); };
-  step(); setInterval(step, 4000); setInterval(() => { i++; t0 = Date.now(); step(); }, 60000);
-  toast('Demo: zo ziet het eruit als je iets afspeelt');
+    .map(([n, a, c1, c2], i) => ({ id: 'd' + i, name: n + ' (edit)', artist: a, album: n, cover: demoCover(n, a, c1, c2) }));
+  const LEN = +(params.get('len') || 70) * 1000; let i = 0, t0 = Date.now();
+  queueFn = async () => A[(i + 1) % A.length];
+  const step = () => { if (Date.now() - t0 > LEN) { i++; t0 = Date.now(); } applyState({ track: A[i % A.length], playing: true, pos: Date.now() - t0, dur: LEN, device: 'Woonkamer' }); };
+  step(); setInterval(step, 1000);
 }
 
-/* ---- remote control (D-pad) ---- */
+/* ---- remote: OK shows / hides the song card ---- */
 addEventListener('keydown', e => {
   if ($('#pair').classList.contains('on') || $('#phone').classList.contains('on')) return;
-  if (e.key === 'ArrowRight') { manualUntil = Date.now() + 60000; nextShot(1, 1800); }
-  else if (e.key === 'ArrowLeft') { manualUntil = Date.now() + 60000; nextShot(-1, 1800); }
-  else if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown' || e.key === 'ArrowUp') { $('#np').classList.toggle('hide'); $('#clock').classList.toggle('hide'); }
+  if (['Enter', ' ', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) { const np = $('#np'); if (np.classList.contains('hide')) showNP(); else np.classList.add('hide'); }
 });
 
 /* ---- keep the screen awake ---- */
@@ -307,6 +273,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) wake
 })();
 }
 </script>
-<script type="module" src="room.js?v=1"></script>
+<script type="module" src="dj.js?v=3"></script>
 </body>
 </html>
