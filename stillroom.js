@@ -13,9 +13,9 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'hi
 renderer.setPixelRatio(1); renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping; renderer.autoClear = false;
 host.prepend(renderer.domElement);
 const cv = renderer.domElement; cv.style.position = 'absolute'; cv.style.left = '50%'; cv.style.top = '50%'; cv.style.transform = 'translate(-50%,-50%)';
-const ASPECT = 16 / 9, HFOV = 64;
+const ASPECT = 16 / 9, HFOV = 60;
 const cam = new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(HFOV / 2)) / ASPECT)), ASPECT, 0.1, 200);
-cam.position.set(0, 4.3, 12.5); cam.lookAt(0, 3.7, -2);
+cam.position.set(0, 8.0, 7.8); cam.lookAt(0, 2.8, -2.4);   // looking down onto the decks
 function resize() {
   const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return;
   let cw = w, ch = w / ASPECT; if (ch < h) { ch = h; cw = h * ASPECT; }          // cover the screen
@@ -69,8 +69,8 @@ const ready = Promise.all([loadTex('lr_still.webp'), loadTex('lr_mask.png', fals
   stillScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), stillMat));
   // woofer centres on screen
   const proj = p => { const q = p.clone().project(cam); return new THREE.Vector2(q.x * 0.5 + 0.5, q.y * 0.5 + 0.5); };
-  woof.c[0].copy(proj(v3(-3.55, 1.6, -1.33))); woof.c[1].copy(proj(v3(3.55, 1.6, -1.33)));
-  stillMat.uniforms.uWR.value = proj(v3(-3.55 + 0.46, 1.6, -1.33)).x - woof.c[0].x;
+  woof.c[0].copy(proj(v3(-4.25, 1.6, -1.33))); woof.c[1].copy(proj(v3(4.25, 1.6, -1.33)));
+  stillMat.uniforms.uWR.value = proj(v3(-4.25 + 0.46, 1.6, -1.33)).x - woof.c[0].x;
   buildDecks(); buildLife(); setReady(); loadEl && loadEl.remove();
 });
 
@@ -85,7 +85,7 @@ const grooves = tex(canvas(512, 512, (g, w) => {
 function makeDisc(rec) {
   const g = new THREE.Group();
   const vin = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.02, 64), [L('#151515'), new THREE.MeshBasicMaterial({ map: grooves, transparent: true }), L('#151515')]);
-  const lab = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.024, 40), [L('#ddd'), new THREE.MeshBasicMaterial({ map: coverTex(rec) }), L('#ddd')]);
+  const lab = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.024, 40), [L('#ddd'), new THREE.MeshBasicMaterial({ map: coverTex(rec) }), L('#ddd')]);
   g.add(vin); g.add(lab); g.userData.rec = rec; return g;
 }
 function makeSleeve(rec) {
@@ -94,11 +94,11 @@ function makeSleeve(rec) {
 }
 function buildDecks() {
   // the platters are part of the rendered still; records ride on top of them in the live layer
-  for (const x of [-1.87, 1.63]) decks.push({ pos: v3(x, 2.605, -2.35), disc: null, spin: 0, speed: 0, target: 0 });
+  for (const x of [-1.42, 1.18]) decks.push({ pos: v3(x, 2.605, -2.35), disc: null, spin: 0, speed: 0, target: 0 });
   xfader = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.08), L('#d9d6cf')); xfader.position.set(0, 2.6, -1.83); scene.add(xfader); xf0 = 0;
   // tonearms sit above the records: invisible occluders so the arm (in the still) stays in front
   const occ = new THREE.MeshBasicMaterial({ colorWrite: false });
-  for (const x of [-1.75, 1.75]) {
+  for (const x of [-1.3, 1.3]) {
     const arm = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.9), occ); arm.position.set(x + 0.42, 2.68, -2.45); arm.rotation.y = 0.35; arm.renderOrder = -1; scene.add(arm);
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.12, 16), occ); base.position.set(x + 0.55, 2.62, -2.75); base.renderOrder = -1; scene.add(base);
   }
@@ -159,9 +159,9 @@ function buildLife() {
   life.dust.renderOrder = 6; scene.add(life.dust); life.dustV = seed;
   // candle glow, fairy-light glow
   life.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(64, 0.9), color: '#ffb257', transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending }));
-  life.halo.position.set(-2.6, 2.79, -1.85); life.halo.scale.setScalar(0.55); scene.add(life.halo);
+  life.halo.position.set(-2.95, 2.79, -1.85); life.halo.scale.setScalar(0.55); scene.add(life.halo);
   // steam from the mug
-  life.mugTop = v3(2.55, 2.67, -1.85); const steamTex = softDot(64, 0.7);
+  life.mugTop = v3(-2.42, 2.67, -1.85); const steamTex = softDot(64, 0.7);
   for (let i = 0; i < 7; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: steamTex, color: '#fffaf2', transparent: true, opacity: 0, depthWrite: false, depthTest: false })); s.userData.ph = i / 7; scene.add(s); life.steam.push(s); }
   // level meters on the mixer
   const ty = 2.38, mz = -2.3, cols = ['#7fd36a', '#7fd36a', '#7fd36a', '#e8c94e', '#e8c94e', '#ef6a4a'];
@@ -192,21 +192,22 @@ const wait = ms => tween(ms, () => {});
 const lerp = (a, b, p) => a + (b - a) * p;
 let playing = false, beatPh = 0, bpm = 120, active = 0, cur = null, standing = null, swapping = Promise.resolve(), readyRes;
 const isReady = new Promise(r => readyRes = r); function setReady() { readyRes(); }
-const SLEEVE_SPOT = (k) => v3(k ? 0.75 : -0.75, 0.6, -1.32);  // leaning against the front of the DJ table
+const SLEEVE_SPOT = () => v3(2.75, 2.99, -2.23);  // on the little 'now playing' stand at the end of the table
+const SLEEVE_ROT = () => new THREE.Euler(-0.2, -0.3, 0, 'YXZ');
 function standSleeve(rec, k) {
-  const sl = makeSleeve(rec); sl.position.copy(SLEEVE_SPOT(k)); sl.rotation.set(-0.16, k ? -0.12 : 0.12, 0, 'YXZ'); scene.add(sl); return sl;
+  const sl = makeSleeve(rec); sl.position.copy(SLEEVE_SPOT(k)); sl.rotation.copy(SLEEVE_ROT()); scene.add(sl); return sl;
 }
 // the new record floats in, slides out of its sleeve onto the free deck, then the crossfader moves over
 async function swapTo(rec) {
   const k = 1 - active, d = decks[k]; if (!d) return;
   if (d.disc) { const old = d.disc; d.disc = null; await tween(420, p => { old.position.y = d.pos.y + 0.04 + p * 0.6; old.scale.setScalar(1 - p); }); scene.remove(old); }
-  const sl = makeSleeve(rec); const from = v3(-3.1, 1.3, -0.9), hover = d.pos.clone().add(v3(0, 1.3, -0.25));
+  const sl = makeSleeve(rec); const from = v3(-2.2, 1.5, -0.8), hover = d.pos.clone().add(v3(0, 1.3, -0.25));
   sl.position.copy(from); scene.add(sl);
   await tween(1100, p => { sl.position.lerpVectors(from, hover, p); sl.position.y += Math.sin(p * Math.PI) * 0.8; sl.rotation.set(0, (1 - p) * 0.9, Math.sin(p * Math.PI) * 0.2); });
   const disc = makeDisc(rec); disc.position.copy(sl.position); disc.rotation.set(Math.PI / 2, 0, 0); scene.add(disc);
   await tween(600, p => { disc.position.x = sl.position.x + (k ? -1 : 1) * p * 0.95; disc.rotation.z = p * 2; });
   const p0 = disc.position.clone(), to = d.pos.clone().add(v3(0, 0.04, 0)), q0 = disc.quaternion.clone(), q1 = new THREE.Quaternion();
-  const s0 = sl.position.clone(), sq0 = sl.quaternion.clone(), sTo = SLEEVE_SPOT(k), sq1 = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.16, k ? -0.12 : 0.12, 0, 'YXZ'));
+  const s0 = sl.position.clone(), sq0 = sl.quaternion.clone(), sTo = SLEEVE_SPOT(k), sq1 = new THREE.Quaternion().setFromEuler(SLEEVE_ROT());
   const old = standing;
   await tween(900, p => { disc.position.lerpVectors(p0, to, p); disc.position.y += Math.sin(p * Math.PI) * 0.3; disc.quaternion.slerpQuaternions(q0, q1, p);
     sl.position.lerpVectors(s0, sTo, p); sl.position.y += Math.sin(p * Math.PI) * 0.4; sl.quaternion.slerpQuaternions(sq0, sq1, p); if (old) old.scale.setScalar(1 - p); });
