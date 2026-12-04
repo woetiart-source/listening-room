@@ -210,11 +210,12 @@ function buildLife() {
   // steam from the mug
   life.mugTop = v3(-2.42, 2.67, -1.85); const steamTex = softDot(64, 0.7);
   for (let i = 0; i < 7; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: steamTex, color: '#fffaf2', transparent: true, opacity: 0, depthWrite: false, depthTest: false })); s.userData.ph = i / 7; scene.add(s); life.steam.push(s); }
-  // level meters on the mixer
-  const ty = 2.38, mz = -2.3, cols = ['#7fd36a', '#7fd36a', '#7fd36a', '#e8c94e', '#e8c94e', '#ef6a4a'];
-  for (const side of [-1, 1]) for (let i = 0; i < 6; i++) {
-    const m = new THREE.MeshBasicMaterial({ color: cols[i] }); m.userData.on = new THREE.Color(cols[i]); m.userData.off = new THREE.Color(cols[i]).multiplyScalar(0.18);
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.02, 0.05), m); b.position.set(side * 0.43, ty + 0.205, mz - 0.62 + i * 0.075); scene.add(b); life.leds.push({ m, i, side });
+  // level meters in the mixer's meter wells: small glowing segments, green at the front rising to red at the back
+  const cols = ['#5fd06a', '#5fd06a', '#5fd06a', '#5fd06a', '#d8c84a', '#d8c84a', '#e9663f', '#e9663f'];
+  const segG = new THREE.PlaneGeometry(0.042, 0.026); segG.rotateX(-Math.PI / 2);
+  for (const side of [-1, 1]) for (let i = 0; i < cols.length; i++) {
+    const m = new THREE.MeshBasicMaterial({ color: cols[i], transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false });
+    const b = new THREE.Mesh(segG, m); b.position.set(side * 0.43, 2.5895, -2.43 - i * 0.052); scene.add(b); life.leds.push({ m, i, side });
   }
 }
 const meter = [0, 0];
@@ -229,7 +230,7 @@ function animateLife(t, dt, kick) {
   life.steam.forEach(s => { const p = (t * 0.22 + s.userData.ph) % 1; s.position.set(life.mugTop.x + Math.sin(p * 6 + s.userData.ph * 9) * 0.07 * p, life.mugTop.y + p * 0.75, life.mugTop.z + Math.cos(p * 5) * 0.03);
     s.material.opacity = Math.sin(p * Math.PI) * 0.28; s.scale.setScalar(0.12 + p * 0.3); });
   for (let k = 0; k < 2; k++) { const want = playing ? (0.35 + 0.55 * kick + 0.15 * Math.abs(Math.sin(t * (5.3 + k) + k))) : 0; meter[k] += (want - meter[k]) * Math.min(1, dt * (want > meter[k] ? 18 : 5)); }
-  life.leds.forEach(l => { const v = meter[l.side < 0 ? 0 : 1] * 6; l.m.color.copy(v > l.i + 0.5 ? l.m.userData.on : l.m.userData.off); });
+  life.leds.forEach(l => { const v = meter[l.side < 0 ? 0 : 1] * 8; l.m.opacity = v > l.i + 0.5 ? 0.95 : 0.08; });
 }
 
 /* ================= the set: two decks, records swap on every new song ================= */
