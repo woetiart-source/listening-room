@@ -21,7 +21,7 @@ public class MainActivity extends Activity {
         // the visualizer is meant to stay on: never let the screen sleep or the screensaver take over
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_FULLSCREEN);
         web = new WebView(this);
-        web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        // no extra View layer: WebView draws straight to the screen (a HARDWARE layer adds a full-screen copy every frame)
         web.setBackgroundColor(0xFF1E1A17);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);

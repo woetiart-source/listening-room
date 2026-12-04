@@ -57,6 +57,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:radial-gradient(120% 9
 #phone .spot{background:#1ed760;color:#08130b}
 #toast{position:fixed;left:50%;bottom:4vh;transform:translateX(-50%) translateY(3vh);opacity:0;transition:.4s;padding:1.4vh 2.6vh;border-radius:3vh;font-size:2vh;z-index:30;pointer-events:none}
 #toast.on{opacity:1;transform:translateX(-50%)}
+/* TV: no live blur behind the card (re-blurring the moving room every frame costs the TV a lot) */
+html.tv .glass{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(248,239,229,.9);box-shadow:0 1.2vh 3vh rgba(60,35,20,.25)}
 </style>
 </head>
 <body>
@@ -79,6 +81,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:radial-gradient(120% 9
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script>if(/[?&]tv=1/.test(location.search)||/ListeningRoomTV/.test(navigator.userAgent))document.documentElement.classList.add('tv');</script>
 <script>
 {
 /* ================= config ================= */
@@ -273,7 +276,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) wake
 })();
 }
 </script>
-<script type="module" src="stillroom.js?v=3"></script>
+<script type="module" src="stillroom.js?v=4"></script>
 <script>
 /* self-update: the TV app keeps this page open for days, so check for a new version now and then and reload */
 (function(){var V=null;function chk(){fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(v){v=(v||'').trim();if(!v)return;if(V===null){V=v;return}

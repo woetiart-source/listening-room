@@ -46,6 +46,7 @@ const ASPECT = 16 / 9, HFOV = 60;
 const cam = new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(HFOV / 2)) / ASPECT)), ASPECT, 0.1, 200);
 cam.position.set(0, 8.0, 7.8); cam.lookAt(0, 2.8, -2.4); cam.updateMatrixWorld();   // looking down onto the decks
 let SW = 0, SH = 0;
+const gov = { scale: 1, ema: 16.7, bad: 0, good: 0 };
 const toScreen = p => { const q = p.clone().project(cam); return [(q.x + 1) / 2 * SW, (1 - q.y) / 2 * SH]; };
 // CSS matrix3d that maps a w×h element onto four projected screen points (TL, TR, BR, BL)
 function fitQuad(e, w, h, P) {
@@ -81,7 +82,7 @@ function resize() {
   const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return;
   let cw = w, ch = w / ASPECT; if (ch < h) { ch = h; cw = h * ASPECT; }          // cover the screen
   SW = cw; SH = ch; stage.style.width = cw + 'px'; stage.style.height = ch + 'px';
-  const px = Math.min(1920 / cw, 2, devicePixelRatio || 1);                      // never more than the 1080p master
+  const px = Math.min(1920 / cw, 2, devicePixelRatio || 1) * gov.scale;          // never more than the 1080p master; lower if the device struggles
   renderer.setSize(Math.round(cw * px), Math.round(ch * px), false);
   layout();
 }
@@ -239,6 +240,9 @@ function loop() {
   const kick = playing ? Math.pow(Math.max(0, Math.cos(beatPh * Math.PI * 2)), 10) : 0;
   decks.forEach(d => { const want = playing ? d.target : 0; d.speed += (want - d.speed) * Math.min(1, dt * 2.2); d.spin += d.speed * dt * 3.49; if (d.disc) d.disc.rotation.y = -d.spin; });
   if (!live || !host.offsetParent) return;
+  // quality governor: if frames take too long, draw the live layer at a lower resolution (and thin out the dust)
+  gov.ema += (dt * 1000 - gov.ema) * 0.05;
+  if (gov.ema > 21) { if (++gov.bad > 120 && gov.scale > 0.5) { gov.scale = Math.max(0.5, gov.scale - 0.17); gov.bad = 0; resize(); if (life.dust) life.dust.geometry.setDrawRange(0, Math.round(170 * (0.4 + gov.scale * 0.6))); } } else gov.bad = 0;
   animateLife(t, dt, kick);
   renderer.render(scene, cam);
 }
