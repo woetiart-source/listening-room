@@ -1,6 +1,7 @@
-// Listening Room · a Cycles-rendered cartoon library (one master still) brought to life with light live layers:
-// sky + trees behind the window, swaying curtains/plants (mask-driven), dust in the sun, candle, steam, meters,
-// and the records: only when a new song starts does a record travel from the crate onto a deck.
+// Listening Room · a Cycles-rendered cartoon library (one master still) brought to life with light live layers.
+// Built for weak TV GPUs: everything that does not change is plain HTML/CSS (the still, the sky, the clouds, the trees,
+// the sun shafts) and runs on the browser's compositor; WebGL only draws the few small things that really move
+// (records, sleeves, dust, steam, candle glow, meters) on a transparent canvas on top.
 import * as THREE from 'three';
 
 const V = new URL(import.meta.url).searchParams.get('v') || '1';
@@ -8,24 +9,85 @@ const host = document.getElementById('room');
 const loadEl = document.getElementById('roomLoad');
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
-/* ================= renderer: fixed 16:9 frame that matches the Blender camera exactly ================= */
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', alpha: false });
-renderer.setPixelRatio(1); renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping; renderer.autoClear = false;
-host.prepend(renderer.domElement);
-const cv = renderer.domElement; cv.style.position = 'absolute'; cv.style.left = '50%'; cv.style.top = '50%'; cv.style.transform = 'translate(-50%,-50%)';
+/* ================= stage: a fixed 16:9 frame that matches the Blender camera exactly ================= */
+const css = document.createElement('style');
+css.textContent = `
+#lrStage{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);overflow:hidden;background:linear-gradient(#93c2e3,#dfeef4 70%,#f3efe6);contain:strict}
+#lrStage>*{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none}
+#lrStage .q{will-change:transform}
+#lrStage .clouds{overflow:hidden}
+#lrStage .clouds>div{position:absolute;left:0;top:0;width:250%;height:100%;background-repeat:repeat-x;background-size:50% 100%;animation:lrDrift 420s linear infinite;will-change:transform}
+@keyframes lrDrift{to{transform:translateX(-50%)}}
+#lrStage .trees>img{width:100%;height:100%;transform-origin:50% 100%;animation:lrSway 7s ease-in-out infinite alternate;will-change:transform}
+#lrStage .trees.b>img{animation-duration:9.5s;animation-delay:-3s}
+@keyframes lrSway{from{transform:skewX(-.7deg) scaleY(1.004)}to{transform:skewX(.7deg)}}
+#lrStage .ray{background:linear-gradient(to bottom,rgba(255,206,140,.13),rgba(255,206,140,.06) 45%,rgba(255,206,140,0));
+  -webkit-mask-image:linear-gradient(to right,transparent,#000 14%,#000 86%,transparent);mask-image:linear-gradient(to right,transparent,#000 14%,#000 86%,transparent);
+  animation:lrBreathe 11s ease-in-out infinite alternate;will-change:opacity}
+#lrStage .ray.r2{animation-duration:14s;animation-delay:-5s}#lrStage .ray.r3{animation-duration:9s;animation-delay:-2s}
+@keyframes lrBreathe{from{opacity:.55}to{opacity:1}}
+#lrStage .still{width:100%;height:100%}
+#lrStage .woof{border-radius:50%;background-repeat:no-repeat;will-change:transform}
+#lrStage canvas{width:100%;height:100%}`;
+document.head.appendChild(css);
+const stage = document.createElement('div'); stage.id = 'lrStage'; host.prepend(stage);
+const el = (cls, tag = 'div') => { const e = document.createElement(tag); e.className = cls; stage.appendChild(e); return e; };
+const cloudsEl = el('q clouds'); cloudsEl.appendChild(document.createElement('div'));
+const cityEl = el('q city', 'img');
+const treesEl = el('q trees'); treesEl.appendChild(document.createElement('img'));
+const stillEl = el('still', 'img'); stillEl.decoding = 'async';
+const rayEls = [el('q ray'), el('q ray r2'), el('q ray r3')];
+const woofEls = [el('woof'), el('woof')];
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', alpha: true, premultipliedAlpha: true });
+renderer.setPixelRatio(1); renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping; renderer.setClearColor(0x000000, 0);
+stage.appendChild(renderer.domElement);
 const ASPECT = 16 / 9, HFOV = 60;
 const cam = new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(HFOV / 2)) / ASPECT)), ASPECT, 0.1, 200);
-cam.position.set(0, 8.0, 7.8); cam.lookAt(0, 2.8, -2.4);   // looking down onto the decks
+cam.position.set(0, 8.0, 7.8); cam.lookAt(0, 2.8, -2.4); cam.updateMatrixWorld();   // looking down onto the decks
+let SW = 0, SH = 0;
+const toScreen = p => { const q = p.clone().project(cam); return [(q.x + 1) / 2 * SW, (1 - q.y) / 2 * SH]; };
+// CSS matrix3d that maps a w×h element onto four projected screen points (TL, TR, BR, BL)
+function fitQuad(e, w, h, P) {
+  const A = [], B = [], src = [[0, 0], [w, 0], [w, h], [0, h]];
+  for (let i = 0; i < 4; i++) { const [x, y] = src[i], [X, Y] = P[i];
+    A.push([x, y, 1, 0, 0, 0, -x * X, -y * X]); B.push(X); A.push([0, 0, 0, x, y, 1, -x * Y, -y * Y]); B.push(Y); }
+  for (let c = 0; c < 8; c++) { let p = c; for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    [A[c], A[p]] = [A[p], A[c]]; [B[c], B[p]] = [B[p], B[c]];
+    for (let r = 0; r < 8; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k < 8; k++) A[r][k] -= f * A[c][k]; B[r] -= f * B[c]; } }
+  const [a, b, c, d, e2, f, g, hh] = B.map((v, i) => v / A[i][i]);
+  e.style.width = w + 'px'; e.style.height = h + 'px';
+  e.style.transform = `matrix3d(${a},${d},0,${g},${b},${e2},0,${hh},0,0,1,0,${c},${f},0,1)`;
+}
+const planeQuad = (cx, cy, z, w, h) => [v3(cx - w / 2, cy + h / 2, z), v3(cx + w / 2, cy + h / 2, z), v3(cx + w / 2, cy - h / 2, z), v3(cx - w / 2, cy - h / 2, z)].map(toScreen);
+const SUN_DIR = v3(0.25, -0.42, 1.0).normalize();
+const woofPx = [];
+function layout() {
+  fitQuad(cloudsEl, 1600, 400, planeQuad(0, 8.0, -9.0, 16, 4));
+  fitQuad(cityEl, 1250, 860, planeQuad(0, 4.4, -8.6, 12.5, 8.6));
+  fitQuad(treesEl, 1200, 830, planeQuad(0, 4.3, -7.6, 12, 8.3));
+  [7.7, 6.1, 4.5].forEach((y, i) => { const Ln = 11, a = v3(-3.4, y, -4.85), b = v3(3.4, y, -4.85);
+    fitQuad(rayEls[i], 680, 1100, [a, b, b.clone().addScaledVector(SUN_DIR, Ln), a.clone().addScaledVector(SUN_DIR, Ln)].map(toScreen)); });
+  // the woofers: small round crops of the still that pump on the beat
+  woofPx.length = 0;
+  for (const [i, x] of [[0, -4.25], [1, 4.25]]) {
+    const [cx, cy] = toScreen(v3(x, 1.6, -1.33)), [rx] = toScreen(v3(x + 0.47, 1.6, -1.33)), [, ry] = toScreen(v3(x, 1.6 + 0.47, -1.33));
+    const r = Math.abs(rx - cx), q = Math.abs(cy - ry), e = woofEls[i];
+    Object.assign(e.style, { left: (cx - r) + 'px', top: (cy - q) + 'px', width: 2 * r + 'px', height: 2 * q + 'px', backgroundSize: `${SW}px ${SH}px`, backgroundPosition: `${-(cx - r)}px ${-(cy - q)}px`, transformOrigin: '50% 50%' });
+    woofPx.push(e);
+  }
+}
 function resize() {
   const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return;
   let cw = w, ch = w / ASPECT; if (ch < h) { ch = h; cw = h * ASPECT; }          // cover the screen
+  SW = cw; SH = ch; stage.style.width = cw + 'px'; stage.style.height = ch + 'px';
   const px = Math.min(1920 / cw, 2, devicePixelRatio || 1);                      // never more than the 1080p master
-  renderer.setSize(Math.round(cw * px), Math.round(ch * px), false); cv.style.width = cw + 'px'; cv.style.height = ch + 'px';
+  renderer.setSize(Math.round(cw * px), Math.round(ch * px), false);
+  layout();
 }
-new ResizeObserver(resize).observe(host); resize();
+new ResizeObserver(resize).observe(host);
 
 const scene = new THREE.Scene();                 // live layer in front of the still
-const sky = new THREE.Scene(); sky.background = new THREE.Color('#bcd9ec');   // behind the window
 scene.add(new THREE.HemisphereLight('#fff1dc', '#7a5a40', 1.4));
 const sunL = new THREE.DirectionalLight('#ffd9a8', 1.5); sunL.position.set(-4, 8, 6); scene.add(sunL);
 const U = { uTime: { value: 0 } };
@@ -45,33 +107,16 @@ function coverTex(r) {
 }
 
 
-/* ================= the still + its sway mask ================= */
+/* ================= the still and the outside, as plain images ================= */
 const TL = new THREE.TextureLoader();
-const loadTex = (f, srgb = true) => new Promise((res, rej) => TL.load(`${f}?v=${V}`, t => { if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; res(t); }, undefined, rej));
-const woof = { c: [new THREE.Vector2(), new THREE.Vector2()], r: 0.03, k: { value: 0 } };
-let stillMat = null; const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), stillScene = new THREE.Scene();
-const ready = Promise.all([loadTex('lr_still.webp'), loadTex('lr_mask.png', false)]).then(([still, mask]) => {
-  stillMat = new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false,
-    uniforms: { tStill: { value: still }, tMask: { value: mask }, uTime: U.uTime, uKick: woof.k, uW0: { value: woof.c[0] }, uW1: { value: woof.c[1] }, uWR: { value: woof.r } },
-    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: `uniform sampler2D tStill, tMask; uniform float uTime, uKick, uWR; uniform vec2 uW0, uW1; varying vec2 vUv;
-      vec2 pump(vec2 uv, vec2 c){ vec2 d = (uv - c) * vec2(1.7778, 1.0); float r = length(d) / uWR; if (r >= 1.0) return uv; return c + (uv - c) * (1.0 - uKick * 0.07 * (1.0 - r * r)); }
-      void main(){
-        vec3 m = texture2D(tMask, vUv).rgb; vec2 uv = vUv; float px = 1.0 / 1920.0;
-        float hang = clamp((0.93 - vUv.y) / 0.5, 0.0, 1.0);
-        uv.x += m.r * hang * (sin(uTime * 0.55 + vUv.y * 7.0) + 0.4 * sin(uTime * 1.3 + vUv.y * 19.0)) * 3.0 * px;
-        uv += m.g * vec2(sin(uTime * 1.2 + vUv.x * 90.0 + vUv.y * 40.0), sin(uTime * 0.9 + vUv.x * 60.0)) * 1.3 * px;
-        uv.x += m.b * sin(uTime * 0.7 + vUv.y * 28.0 + vUv.x * 9.0) * 2.2 * px;
-        uv = pump(pump(uv, uW0), uW1);
-        gl_FragColor = texture2D(tStill, uv);
-        #include <colorspace_fragment>
-      }` });
-  stillScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), stillMat));
-  // woofer centres on screen
-  const proj = p => { const q = p.clone().project(cam); return new THREE.Vector2(q.x * 0.5 + 0.5, q.y * 0.5 + 0.5); };
-  woof.c[0].copy(proj(v3(-4.25, 1.6, -1.33))); woof.c[1].copy(proj(v3(4.25, 1.6, -1.33)));
-  stillMat.uniforms.uWR.value = proj(v3(-4.25 + 0.46, 1.6, -1.33)).x - woof.c[0].x;
-  buildDecks(); buildLife(); setReady(); loadEl && loadEl.remove();
+const imgReady = (e, src) => new Promise(res => { e.onload = res; e.onerror = res; e.src = src; });
+let live = false;
+const ready = Promise.all([
+  imgReady(stillEl, `lr_still.webp?v=${V}`), imgReady(cityEl, `lr_city.png?v=${V}`), imgReady(treesEl.firstChild, `lr_trees.png?v=${V}`),
+]).then(() => {
+  cloudsEl.firstChild.style.backgroundImage = `url(lr_clouds.png?v=${V})`;
+  woofEls.forEach(e => { e.style.backgroundImage = `url(lr_still.webp?v=${V})`; });
+  resize(); buildDecks(); buildLife(); live = true; setReady(); loadEl && loadEl.remove();
 });
 
 /* ================= decks, records, sleeves ================= */
@@ -111,45 +156,9 @@ function putDisc(k, rec) {
 
 
 /* ================= living bits ================= */
-const SUN_DIR = v3(0.25, -0.42, 1.0).normalize();
 const life = { clouds: null, dust: null, dustV: null, steam: [], leds: [], halo: null };
 function softDot(size = 64, a = 1) { return tex(canvas(size, size, (g, w) => { const gr = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); gr.addColorStop(0, `rgba(255,255,255,${a})`); gr.addColorStop(0.4, `rgba(255,255,255,${a * 0.45})`); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, w); })); }
-function layerPlane(file, w, h, z, opts = {}) {
-  const t = TL.load(`${file}?v=${V}`); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  const m = new THREE.MeshBasicMaterial({ map: t, transparent: !!opts.alpha, depthWrite: !opts.alpha });
-  const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); p.position.set(opts.x || 0, opts.y || 4.6, z); sky.add(p); return { m, t, p };
-}
 function buildLife() {
-  layerPlane('lr_sky.jpg', 16, 11, -9.2, { y: 5.2 });
-  const cl = layerPlane('lr_clouds.png', 16, 4, -9.0, { alpha: 1, y: 8.0 }); cl.t.wrapS = THREE.RepeatWrapping; cl.t.repeat.x = 0.8; life.clouds = cl.t;
-  layerPlane('lr_city.png', 12.5, 8.6, -8.6, { alpha: 1, y: 4.4 });
-  const tr = layerPlane('lr_trees.png', 12, 8.3, -7.6, { alpha: 1, y: 4.3 });
-  tr.m.onBeforeCompile = sh => { sh.uniforms.uTime = U.uTime;
-    sh.fragmentShader = 'uniform float uTime;\n' + sh.fragmentShader.replace('#include <map_fragment>', `
-      vec2 suv = vMapUv; float amp = smoothstep(0.08, 0.9, suv.y) * 0.006;
-      suv.x += (sin(uTime * 0.9 + suv.y * 9.0 + suv.x * 5.0) + 0.6 * sin(uTime * 1.7 + suv.y * 17.0)) * amp;
-      suv.y += sin(uTime * 1.1 + suv.x * 11.0) * amp * 0.4;
-      vec4 sampledDiffuseColor = texture2D( map, suv ); diffuseColor *= sampledDiffuseColor;`); };
-  tr.m.alphaTest = 0.02;
-  // soft sun shafts
-  const rayMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-    uniforms: { uTime: U.uTime, uCol: { value: new THREE.Color('#ffcf8a') } },
-    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: `uniform float uTime; uniform vec3 uCol; varying vec2 vUv;
-      void main(){ float along = vUv.y, across = vUv.x;
-        float panes = 0.55 + 0.45 * smoothstep(0.0, 0.2, fract(across * 4.0)) * smoothstep(1.0, 0.8, fract(across * 4.0));
-        float edge = smoothstep(0.0, 0.12, across) * smoothstep(1.0, 0.88, across);
-        float fall = pow(1.0 - along, 1.6) * smoothstep(0.0, 0.06, along);
-        float flick = 0.82 + 0.18 * sin(uTime * 0.21 + across * 3.0) * sin(uTime * 0.13 + 1.7);
-        gl_FragColor = vec4(uCol * panes * edge * fall * flick * 0.03, 1.0);
-        #include <colorspace_fragment>
-      }` });
-  for (const y of [7.7, 6.1, 4.5]) {
-    const Ln = 11, a = v3(-3.4, y, -4.85), b = v3(3.4, y, -4.85), c = b.clone().addScaledVector(SUN_DIR, Ln), d = a.clone().addScaledVector(SUN_DIR, Ln);
-    const gm = new THREE.BufferGeometry(); gm.setAttribute('position', new THREE.Float32BufferAttribute([...a.toArray(), ...b.toArray(), ...c.toArray(), ...d.toArray()], 3));
-    gm.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2)); gm.setIndex([0, 1, 2, 0, 2, 3]);
-    const m = new THREE.Mesh(gm, rayMat); m.renderOrder = 5; scene.add(m);
-  }
   // dust motes
   const N = 170, pos = new Float32Array(N * 3), seed = [];
   for (let i = 0; i < N; i++) { const s = Math.random(); const base = v3(-3.2 + Math.random() * 6.4, 2.0 + Math.random() * 6.0, -4.6).addScaledVector(SUN_DIR, s * 9);
@@ -172,8 +181,8 @@ function buildLife() {
 }
 const meter = [0, 0];
 function animateLife(t, dt, kick) {
-  U.uTime.value = t; woof.k.value = kick;
-  if (life.clouds) life.clouds.offset.x += dt * 0.0035;
+  U.uTime.value = t;
+  const ws = `scale(${(1 + kick * 0.045).toFixed(3)})`; if (ws !== animateLife.ws) { animateLife.ws = ws; for (const e of woofPx) e.style.transform = ws; }
   if (life.dust) { const a = life.dust.geometry.attributes.position;
     life.dustV.forEach((s, i) => a.setXYZ(i, s.b.x + Math.sin(t * s.sp + s.ph) * s.r, s.b.y + Math.sin(t * s.sp * 0.7 + s.ph * 2) * s.r * 0.8 + Math.sin(t * 0.05 + s.ph) * 0.3, s.b.z + Math.cos(t * s.sp * 0.8 + s.ph) * s.r));
     a.needsUpdate = true; }
@@ -229,9 +238,9 @@ function loop() {
   if (playing) beatPh = (beatPh + dt * bpm / 60) % 1;
   const kick = playing ? Math.pow(Math.max(0, Math.cos(beatPh * Math.PI * 2)), 10) : 0;
   decks.forEach(d => { const want = playing ? d.target : 0; d.speed += (want - d.speed) * Math.min(1, dt * 2.2); d.spin += d.speed * dt * 3.49; if (d.disc) d.disc.rotation.y = -d.spin; });
-  if (!stillMat || !host.offsetParent) return;
+  if (!live || !host.offsetParent) return;
   animateLife(t, dt, kick);
-  renderer.clear(); renderer.render(sky, cam); renderer.render(stillScene, ortho); renderer.clearDepth(); renderer.render(scene, cam);
+  renderer.render(scene, cam);
 }
 loop();
 
