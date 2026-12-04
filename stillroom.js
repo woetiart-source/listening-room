@@ -56,15 +56,38 @@ const cloudsEl = el('q clouds'); cloudsEl.appendChild(document.createElement('di
 const cityEl = el('q city', 'img');
 const treesEl = el('q trees'); treesEl.appendChild(document.createElement('img'));
 const stillEl = el('still', 'img'); stillEl.decoding = 'async';
-// the room as a seamless Cycles-rendered video loop (when available), played on top of the still
-const LOOP = new URL(import.meta.url).searchParams.get('loop');
-const videoEl = LOOP ? el('still', 'video') : null;
-if (videoEl) {
-  Object.assign(videoEl, { muted: true, loop: true, playsInline: true, autoplay: true, preload: 'auto' }); videoEl.setAttribute('muted', '');
-  videoEl.style.opacity = 0; videoEl.style.transition = 'opacity 1.2s';
-  videoEl.addEventListener('playing', () => { videoEl.style.opacity = 1; setTimeout(() => [cloudsEl, cityEl, treesEl].forEach(e => e.style.display = 'none'), 1300); }, { once: true });
-  videoEl.addEventListener('error', () => videoEl.remove());
+// the room as a seamless Cycles-rendered video loop: off by default, ↑ on the remote switches it on/off to test
+let videoEl = null;
+const LS = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
+function setVideo(on) {
+  LS('lr:video', on ? '1' : '0');
+  if (on && !videoEl) {
+    videoEl = document.createElement('video'); videoEl.className = 'still'; stillEl.after(videoEl);
+    Object.assign(videoEl, { muted: true, loop: true, playsInline: true, autoplay: true, preload: 'auto' }); videoEl.setAttribute('muted', '');
+    videoEl.style.opacity = 0; videoEl.style.transition = 'opacity .8s';
+    videoEl.addEventListener('playing', () => { videoEl.style.opacity = 1; setTimeout(() => { if (videoEl) [cloudsEl, cityEl, treesEl].forEach(e => e.style.display = 'none'); }, 900); }, { once: true });
+    videoEl.addEventListener('error', () => { videoEl && videoEl.remove(); videoEl = null; });
+    videoEl.src = `lr_loop.mp4?v=${V}`; videoEl.play().catch(() => {});
+  } else if (!on && videoEl) {
+    [cloudsEl, cityEl, treesEl].forEach(e => e.style.display = ''); videoEl.pause(); videoEl.removeAttribute('src'); videoEl.load(); videoEl.remove(); videoEl = null;
+  }
 }
+// ↓ on the remote: a small meter that shows how smooth the TV runs
+const meterEl = document.createElement('div');
+meterEl.style.cssText = 'position:fixed;right:2vw;top:2vh;z-index:50;padding:1vh 1.4vh;border-radius:1vh;background:rgba(20,14,10,.72);color:#fff;font:600 2.2vh/1.35 system-ui,sans-serif;display:none;white-space:pre';
+document.body.appendChild(meterEl);
+const perf = { frames: 0, t0: performance.now(), vDrop0: 0, vTot0: 0 };
+function meterTick(now) {
+  perf.frames++; if (meterEl.style.display === 'none' || now - perf.t0 < 1000) return;
+  const fps = perf.frames * 1000 / (now - perf.t0); perf.frames = 0; perf.t0 = now;
+  let vid = 'uit';
+  if (videoEl && videoEl.getVideoPlaybackQuality) { const q = videoEl.getVideoPlaybackQuality(); const tot = q.totalVideoFrames - perf.vTot0, drop = q.droppedVideoFrames - perf.vDrop0; perf.vTot0 = q.totalVideoFrames; perf.vDrop0 = q.droppedVideoFrames; vid = `${tot} beelden/s, ${drop} overgeslagen`; }
+  meterEl.textContent = `Modus: ${videoEl ? 'video' : 'foto'}   (↑ wissel)\nAnimatie: ${fps.toFixed(0)} fps\nVideo: ${vid}\nResolutie live laag: ${Math.round(gov.scale * 100)}%`;
+}
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowUp') { setVideo(!videoEl); e.preventDefault(); }
+  if (e.key === 'ArrowDown') { meterEl.style.display = meterEl.style.display === 'none' ? 'block' : 'none'; perf.frames = 0; perf.t0 = performance.now(); e.preventDefault(); }
+});
 const rayEls = [el('q ray'), el('q ray r2'), el('q ray r3')];
 const woofEls = [el('woof'), el('woof')];
 
@@ -153,7 +176,7 @@ const ready = Promise.all([
 ]).then(() => {
   cloudsEl.firstChild.style.backgroundImage = `url(lr_clouds.png?v=${V})`;
   woofEls.forEach(e => { e.style.backgroundImage = `url(lr_still.webp?v=${V})`; });
-  if (videoEl) { videoEl.src = `${LOOP}?v=${V}`; videoEl.play().catch(() => {}); }
+  if (new URL(import.meta.url).searchParams.get('loop') || LS('lr:video') === '1') setVideo(true);
   resize(); buildDecks(); buildLife(); live = true; setReady(); loadEl && loadEl.remove();
 });
 
@@ -281,7 +304,7 @@ async function swapTo(rec) {
 const clock = new THREE.Clock();
 let odd = false;
 function loop() {
-  requestAnimationFrame(loop);
+  requestAnimationFrame(loop); meterTick(performance.now());
   const dt = Math.min(clock.getDelta(), 0.08), t = performance.now() / 1000;
   for (let i = tweens.length - 1; i >= 0; i--) { const tw = tweens[i]; tw.t += dt * 1000; const p = Math.min(1, tw.t / tw.dur); tw.fn(tw.e(p)); if (p >= 1) { tweens.splice(i, 1); tw.res(); } }
   if (playing) beatPh = (beatPh + dt * bpm / 60) % 1;
