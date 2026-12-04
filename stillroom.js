@@ -27,20 +27,28 @@ css.textContent = `
   animation:lrBreathe 11s ease-in-out infinite alternate;will-change:opacity}
 #lrStage .ray.r2{animation-duration:14s;animation-delay:-5s}#lrStage .ray.r3{animation-duration:9s;animation-delay:-2s}
 @keyframes lrBreathe{from{opacity:.55}to{opacity:1}}
-#lrStage .still{width:100%;height:100%}
+#lrStage .still{width:100%;height:100%;object-fit:cover}
 #lrStage .woof{border-radius:50%;background-repeat:no-repeat;will-change:transform}
 #lrStage canvas{width:100%;height:100%}
 #lrStage .arms{width:100%;height:100%}
-.lrSleeve{width:224px;height:224px;border-radius:2px;background:#2b2a28 center/cover no-repeat;box-shadow:0 0 0 1px rgba(0,0,0,.25) inset}
+.lrSleeve{width:224px;height:224px;border-radius:5px;overflow:hidden;background:#2b2a28 center/cover no-repeat}
 .lrSleeve .t{position:absolute;left:14px;bottom:16px;right:14px;font:700 17px/1.15 system-ui,sans-serif;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.4)}
 .lrSleeve .t small{display:block;font-weight:500;font-size:11px;opacity:.85}
-.lrSleeve img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:2px}
-.lrDisc{width:200px;height:200px;border-radius:50%;
-  background:conic-gradient(from 20deg,rgba(255,255,255,0) 0deg,rgba(255,255,255,.10) 30deg,rgba(255,255,255,0) 70deg,rgba(255,255,255,0) 200deg,rgba(255,255,255,.08) 230deg,rgba(255,255,255,0) 270deg),
-  repeating-radial-gradient(circle,#161616 0 1.6px,#202020 1.6px 2.6px);box-shadow:0 0 0 1px #0c0c0c}
+.lrSleeve img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+/* light of the room on the printed cover: warm window light from the top left, falloff, worn cardboard edges */
+.lrSleeve .lit,.lrDisc .lab .lit{position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  background:linear-gradient(128deg,rgba(255,236,205,.30) 0%,rgba(255,226,190,.10) 32%,rgba(255,200,150,0) 55%,rgba(70,35,15,.22) 100%),
+             radial-gradient(120% 120% at 25% 15%,rgba(255,190,120,0) 55%,rgba(60,30,10,.20) 100%),rgba(255,196,140,.10);
+  box-shadow:inset 0 0 0 1.5px rgba(255,236,210,.28),inset 0 0 14px rgba(60,30,12,.35)}
+.lrShadow{width:300px;height:130px;border-radius:50%;background:radial-gradient(closest-side,rgba(55,28,12,.42),rgba(55,28,12,.18) 60%,rgba(55,28,12,0))}
+.lrDisc{width:200px;height:200px;border-radius:50%;background:repeating-radial-gradient(circle,#161616 0 1.6px,#212121 1.6px 2.6px);box-shadow:0 0 0 1px #0c0c0c}
 .lrDisc .lab{position:absolute;left:60px;top:60px;width:80px;height:80px;border-radius:50%;overflow:hidden;background:#ddd center/cover}
 .lrDisc .lab img{width:100%;height:100%;object-fit:cover}
-.lrDisc .lab:after{content:'';position:absolute;left:37px;top:37px;width:6px;height:6px;border-radius:50%;background:#111}`;
+.lrDisc .lab:after{content:'';position:absolute;left:37px;top:37px;width:6px;height:6px;border-radius:50%;background:#111;z-index:2}
+/* the shine on a spinning record stays put while the record turns underneath it */
+.lrSheen{width:200px;height:200px;border-radius:50%;pointer-events:none;
+  background:conic-gradient(from 300deg,rgba(255,240,220,0) 0deg,rgba(255,240,220,.16) 28deg,rgba(255,240,220,0) 62deg,rgba(255,240,220,0) 180deg,rgba(255,240,220,.10) 208deg,rgba(255,240,220,0) 242deg);
+  -webkit-mask-image:radial-gradient(circle,transparent 39%,#000 41%);mask-image:radial-gradient(circle,transparent 39%,#000 41%)}`;
 document.head.appendChild(css);
 const stage = document.createElement('div'); stage.id = 'lrStage'; host.prepend(stage);
 const el = (cls, tag = 'div') => { const e = document.createElement(tag); e.className = cls; stage.appendChild(e); return e; };
@@ -48,6 +56,15 @@ const cloudsEl = el('q clouds'); cloudsEl.appendChild(document.createElement('di
 const cityEl = el('q city', 'img');
 const treesEl = el('q trees'); treesEl.appendChild(document.createElement('img'));
 const stillEl = el('still', 'img'); stillEl.decoding = 'async';
+// the room as a seamless Cycles-rendered video loop (when available), played on top of the still
+const LOOP = new URL(import.meta.url).searchParams.get('loop');
+const videoEl = LOOP ? el('still', 'video') : null;
+if (videoEl) {
+  Object.assign(videoEl, { muted: true, loop: true, playsInline: true, autoplay: true, preload: 'auto' }); videoEl.setAttribute('muted', '');
+  videoEl.style.opacity = 0; videoEl.style.transition = 'opacity 1.2s';
+  videoEl.addEventListener('playing', () => { videoEl.style.opacity = 1; setTimeout(() => [cloudsEl, cityEl, treesEl].forEach(e => e.style.display = 'none'), 1300); }, { once: true });
+  videoEl.addEventListener('error', () => videoEl.remove());
+}
 const rayEls = [el('q ray'), el('q ray r2'), el('q ray r3')];
 const woofEls = [el('woof'), el('woof')];
 
@@ -58,9 +75,9 @@ stage.appendChild(renderer.domElement);
 const css3d = new CSS3DRenderer(); stage.appendChild(css3d.domElement);
 const css3dScene = new THREE.Scene();
 const armsEl = el('arms', 'img');   // the tonearms, cut out of the render, stay on top of the records
-const ASPECT = 16 / 9, HFOV = 60;
+const ASPECT = 16 / 9, HFOV = 50;
 const cam = new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(HFOV / 2)) / ASPECT)), ASPECT, 0.1, 200);
-cam.position.set(0, 8.0, 7.8); cam.lookAt(0, 2.8, -2.4); cam.updateMatrixWorld();   // looking down onto the decks
+cam.position.set(0, 7.6, 6.6); cam.lookAt(0, 2.7, -2.4); cam.updateMatrixWorld();   // looking down onto the decks
 let SW = 0, SH = 0;
 const gov = { scale: 1, ema: 16.7, bad: 0, good: 0 };
 const toScreen = p => { const q = p.clone().project(cam); return [(q.x + 1) / 2 * SW, (1 - q.y) / 2 * SH]; };
@@ -133,6 +150,7 @@ const ready = Promise.all([
 ]).then(() => {
   cloudsEl.firstChild.style.backgroundImage = `url(lr_clouds.png?v=${V})`;
   woofEls.forEach(e => { e.style.backgroundImage = `url(lr_still.webp?v=${V})`; });
+  if (videoEl) { videoEl.src = `${LOOP}?v=${V}`; videoEl.play().catch(() => {}); }
   resize(); buildDecks(); buildLife(); live = true; setReady(); loadEl && loadEl.remove();
 });
 
@@ -142,6 +160,11 @@ const PX = 0.005;   // 1 css px = 0.005 world units
 function coverInto(box, rec) {
   box.style.background = `linear-gradient(135deg, ${rec.c1 || '#c9714b'}, ${rec.c2 || '#2b2a28'})`;
   if (rec.cover) { const im = new Image(); im.decoding = 'async'; im.onerror = () => im.remove(); im.src = rec.cover; box.appendChild(im); }
+  const lit = document.createElement('div'); lit.className = 'lit'; box.appendChild(lit);
+}
+function flatCss(cls, w, pos, rotY = 0) {
+  const e = document.createElement('div'); e.className = cls; const o = new CSS3DObject(e);
+  o.scale.setScalar(PX); o.position.copy(pos); o.rotation.set(-Math.PI / 2, 0, rotY); css3dScene.add(o); return o;
 }
 function makeDisc(rec) {
   const e = document.createElement('div'); e.className = 'lrDisc';
@@ -159,11 +182,13 @@ const FLAT = new THREE.Euler(-Math.PI / 2, 0, 0);
 function buildDecks() {
   // the platters are part of the rendered still; records ride on top of them in the live layer
   for (const x of [-1.42, 1.18]) decks.push({ pos: v3(x, 2.605, -2.35), disc: null, spin: 0, speed: 0, target: 0 });
+  decks.forEach(d => { d.sheen = flatCss('lrSheen', 200, d.pos.clone().add(v3(0, 0.05, 0))); d.sheen.visible = false; });
+  flatCss('lrShadow', 300, v3(2.72, 2.425, -2.12), 0.3);   // soft contact shadow of the sleeve on its stand
   xfader = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.08), L('#d9d6cf')); xfader.position.set(0, 2.6, -1.83); scene.add(xfader); xf0 = 0;
 }
 function putDisc(k, rec) {
   const d = decks[k]; if (!d) return; if (d.disc) css3dScene.remove(d.disc);
-  d.disc = makeDisc(rec); d.disc.position.copy(d.pos).add(v3(0, 0.035, 0));
+  d.disc = makeDisc(rec); d.disc.position.copy(d.pos).add(v3(0, 0.035, 0)); d.sheen.visible = true;
 }
 
 
@@ -222,7 +247,7 @@ function standSleeve(rec, k) {
 // the new record floats in, slides out of its sleeve onto the free deck, then the crossfader moves over
 async function swapTo(rec) {
   const k = 1 - active, d = decks[k]; if (!d) return;
-  if (d.disc) { const old = d.disc; d.disc = null; const y0 = old.position.y;
+  if (d.disc) { const old = d.disc; d.disc = null; d.sheen.visible = false; const y0 = old.position.y;
     await tween(420, p => { old.position.y = y0 + p * 0.6; old.scale.setScalar(PX * (1 - p * 0.9)); old.element.style.opacity = 1 - p; }); css3dScene.remove(old); }
   // 1. the sleeve rises out of the crate and floats over the free deck, facing you
   const sl = makeSleeve(rec); const from = v3(-2.2, 1.5, -0.8), hover = d.pos.clone().add(v3(0, 1.25, 0.15));
@@ -239,7 +264,7 @@ async function swapTo(rec) {
   await tween(950, p => { disc.position.lerpVectors(p0, to, p); disc.position.y += Math.sin(p * Math.PI) * 0.25; disc.quaternion.slerpQuaternions(q0, q1, p);
     sl.position.lerpVectors(s0, sTo, p); sl.position.y += Math.sin(p * Math.PI) * 0.35; sl.quaternion.slerpQuaternions(sq0, sq1, p);
     if (old) old.element.style.opacity = 1 - p; });
-  if (old) css3dScene.remove(old); standing = sl; disc.userData.spin = 0; d.disc = disc;
+  if (old) css3dScene.remove(old); standing = sl; disc.userData.spin = 0; d.disc = disc; d.sheen.visible = true;
   // crossfade
   const x0 = xfader ? xfader.position.x : 0, x1 = xf0 + (k ? 0.22 : -0.22);
   d.target = 1;
