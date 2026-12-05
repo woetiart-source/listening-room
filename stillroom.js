@@ -78,7 +78,8 @@ function nativeVideo(on) {
   document.documentElement.classList.toggle('nativevideo', on);
   [stillEl, cloudsEl, cityEl, treesEl].forEach(e => e.style.visibility = on ? 'hidden' : '');
 }
-window.lrNativeVideo = nativeVideo;
+let videoErr = false;
+window.lrNativeVideo = (on) => { if (!on) videoErr = true; nativeVideo(on); };   // the app only calls this with false when the video fails
 let poll = null;
 function watchNative() {
   if (!window.LRNative) return; clearInterval(poll);
@@ -107,7 +108,12 @@ function applyRoom(first) {
       setTimeout(() => { outside(room === 'bieb'); stillEl.src = src; setTimeout(() => nx.remove(), 150); }, 950); };
     nx.src = src;
   }
-  if (window.LRNative && LRNative.setVideo) { if (!first) nativeVideo(false); try { LRNative.setVideo(asset('lr_loop')); } catch (e) {} watchNative(); }
+  if (window.LRNative) {
+    videoErr = false; if (!first) nativeVideo(false);
+    if (LRNative.setVideo) { try { LRNative.setVideo(asset('lr_loop')); } catch (e) {} watchNative(); }
+    else if (room === 'bieb') watchNative();   // older TV app: always plays the library video by itself
+    else if (!first) toast('Installeer de nieuwste TV-app voor de video van deze kamer');
+  }
 }
 function stepRoom(d) {
   const i = ROOMS.findIndex(x => x[0] === room); room = ROOMS[(i + d + ROOMS.length) % ROOMS.length][0];
@@ -122,7 +128,7 @@ const perf = { frames: 0, t0: performance.now(), vDrop0: 0, vTot0: 0 };
 function meterTick(now) {
   perf.frames++; if (meterEl.style.display === 'none' || now - perf.t0 < 1000) return;
   const fps = perf.frames * 1000 / (now - perf.t0); perf.frames = 0; perf.t0 = now;
-  let vid = window.LRNative ? (document.documentElement.classList.contains('nativevideo') ? 'eigen TV-speler' : 'TV-speler start…') : 'uit';
+  let vid = window.LRNative ? (document.documentElement.classList.contains('nativevideo') ? 'eigen TV-speler' : !LRNative.setVideo ? 'TV-app te oud, installeer opnieuw' : videoErr ? 'fout bij laden' : 'TV-speler start…') : 'uit';
   if (videoEl && videoEl.getVideoPlaybackQuality) { const q = videoEl.getVideoPlaybackQuality(); const tot = q.totalVideoFrames - perf.vTot0, drop = q.droppedVideoFrames - perf.vDrop0; perf.vTot0 = q.totalVideoFrames; perf.vDrop0 = q.droppedVideoFrames; vid = `${tot} beelden/s, ${drop} overgeslagen`; }
   meterEl.textContent = `Animatie: ${fps.toFixed(0)} fps\nVideo: ${vid}\nResolutie live laag: ${Math.round(gov.scale * 100)}%`;
 }
