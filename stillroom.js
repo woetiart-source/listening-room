@@ -79,8 +79,41 @@ function nativeVideo(on) {
   [stillEl, cloudsEl, cityEl, treesEl].forEach(e => e.style.visibility = on ? 'hidden' : '');
 }
 window.lrNativeVideo = nativeVideo;
-if (window.LRNative && LRNative.setVideo) { try { LRNative.setVideo(`lr_loop.mp4?v=${V}`); } catch (e) {} }   // newer TV app waits for the page to pick the video
-if (window.LRNative) { const poll = setInterval(() => { try { if (LRNative.videoPlaying()) { nativeVideo(true); clearInterval(poll); } } catch (e) { clearInterval(poll); } }, 400); }
+let poll = null;
+function watchNative() {
+  if (!window.LRNative) return; clearInterval(poll);
+  poll = setInterval(() => { try { if (LRNative.videoPlaying()) { nativeVideo(true); clearInterval(poll); } } catch (e) { clearInterval(poll); } }, 300);
+}
+
+/* ================= rooms: the same DJ set in six rooms, ← / → on the remote ================= */
+const ROOMS = [['bieb', 'Bibliotheek'], ['zolder', 'Zolderstudio'], ['platenzaak', 'Platenzaak'], ['kissa', 'Jazz kissa'], ['industrieel', 'Betonloft'], ['loft', 'Stadsloft bij nacht']]
+  .filter(r => ['bieb', 'zolder'].includes(r[0]));   // rooms that are rendered so far
+let room = (() => { const s = LS('lr:room'); return ROOMS.some(x => x[0] === s) ? s : 'bieb'; })();
+const toastEl = document.createElement('div');
+toastEl.style.cssText = 'position:fixed;left:50%;bottom:6vh;transform:translateX(-50%);z-index:40;padding:1.4vh 3vh;border-radius:4vh;background:rgba(248,239,229,.92);color:#3b2a20;font:700 3vh "Inter Tight",system-ui,sans-serif;box-shadow:0 1vh 3vh rgba(60,35,20,.25);opacity:0;transition:opacity .4s;pointer-events:none';
+document.body.appendChild(toastEl);
+function toast(txt) { toastEl.textContent = txt; toastEl.style.opacity = 1; clearTimeout(toast.t); toast.t = setTimeout(() => toastEl.style.opacity = 0, 2200); }
+const sfx = () => room === 'bieb' ? '' : '_' + room;
+const asset = (k) => `${k}${sfx()}.${k === 'lr_still' ? 'webp' : k === 'lr_arms' ? 'png' : 'mp4'}?v=${V}`;
+function outside(on) { [cloudsEl, cityEl, treesEl, ...rayEls].forEach(e => e.style.display = on ? '' : 'none'); }
+function applyRoom(first) {
+  const src = asset('lr_still');
+  woofEls.forEach(e => { e.style.backgroundImage = `url(${src})`; });
+  armsEl.src = asset('lr_arms');
+  if (first) { stillEl.src = src; outside(room === 'bieb'); }
+  else {   // crossfade to the new room
+    const nx = stillEl.cloneNode(); nx.style.opacity = 0; nx.style.transition = 'opacity .9s'; nx.style.visibility = '';
+    nx.onload = () => { stillEl.after(nx); if (room === 'bieb') outside(true); requestAnimationFrame(() => nx.style.opacity = 1);
+      setTimeout(() => { outside(room === 'bieb'); stillEl.src = src; setTimeout(() => nx.remove(), 150); }, 950); };
+    nx.src = src;
+  }
+  if (window.LRNative && LRNative.setVideo) { if (!first) nativeVideo(false); try { LRNative.setVideo(asset('lr_loop')); } catch (e) {} watchNative(); }
+}
+function stepRoom(d) {
+  const i = ROOMS.findIndex(x => x[0] === room); room = ROOMS[(i + d + ROOMS.length) % ROOMS.length][0];
+  LS('lr:room', room); applyRoom(false); toast(ROOMS.find(x => x[0] === room)[1]);
+}
+addEventListener('keydown', e => { if (!live || document.querySelector('#pair.on, #phone.on')) return; if (e.key === 'ArrowRight') { stepRoom(1); e.preventDefault(); } if (e.key === 'ArrowLeft') { stepRoom(-1); e.preventDefault(); } });
 // ↓ on the remote: a small meter that shows how smooth the TV runs
 const meterEl = document.createElement('div');
 meterEl.style.cssText = 'position:fixed;right:2vw;top:2vh;z-index:50;padding:1vh 1.4vh;border-radius:1vh;background:rgba(20,14,10,.72);color:#fff;font:600 2.2vh/1.35 system-ui,sans-serif;display:none;white-space:pre';
@@ -180,10 +213,10 @@ const TL = new THREE.TextureLoader();
 const imgReady = (e, src) => new Promise(res => { e.onload = res; e.onerror = res; e.src = src; });
 let live = false;
 const ready = Promise.all([
-  imgReady(stillEl, `lr_still.webp?v=${V}`), imgReady(armsEl, `lr_arms.png?v=${V}`), imgReady(cityEl, `lr_city.png?v=${V}`), imgReady(treesEl.firstChild, `lr_trees.png?v=${V}`),
+  imgReady(stillEl, asset('lr_still')), imgReady(armsEl, asset('lr_arms')), imgReady(cityEl, `lr_city.png?v=${V}`), imgReady(treesEl.firstChild, `lr_trees.png?v=${V}`),
 ]).then(() => {
   cloudsEl.firstChild.style.backgroundImage = `url(lr_clouds.png?v=${V})`;
-  woofEls.forEach(e => { e.style.backgroundImage = `url(lr_still.webp?v=${V})`; });
+  applyRoom(true);
   LS('lr:video', '0');   // photo mode only
   resize(); buildDecks(); buildLife(); live = true; setReady(); loadEl && loadEl.remove();
 });

@@ -258,7 +258,7 @@ function startDemo() {
 /* ---- remote: OK shows / hides the song card ---- */
 addEventListener('keydown', e => {
   if ($('#pair').classList.contains('on') || $('#phone').classList.contains('on')) return;
-  if (['Enter', ' ', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) { const np = $('#np'); if (np.classList.contains('hide')) showNP(); else np.classList.add('hide'); }
+  if (['Enter', ' ', 'ArrowUp'].includes(e.key)) { const np = $('#np'); if (np.classList.contains('hide')) showNP(); else np.classList.add('hide'); }
 });
 
 /* ---- keep the screen awake ---- */
@@ -277,7 +277,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) wake
 })();
 }
 </script>
-<script type="module" src="stillroom.js?v=18"></script>
+<script type="module" src="stillroom.js?v=19"></script>
 <script>
 /* self-update: the TV app keeps this page open for days, so check for a new version now and then and reload */
 (function(){var V=null;function chk(){fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(v){v=(v||'').trim();if(!v)return;if(V===null){V=v;return}
