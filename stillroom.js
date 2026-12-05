@@ -76,40 +76,11 @@ function setVideo(on) {
 // TV app with a native video player underneath: when it's on screen, make the page see-through there
 function nativeVideo(on) {
   document.documentElement.classList.toggle('nativevideo', on);
-  stillEl.style.visibility = on ? 'hidden' : '';
+  [stillEl, cloudsEl, cityEl, treesEl].forEach(e => e.style.visibility = on ? 'hidden' : '');
 }
 window.lrNativeVideo = nativeVideo;
-let poll = null;
-function watchNative() {
-  if (!window.LRNative) return; clearInterval(poll);
-  poll = setInterval(() => { try { if (LRNative.videoPlaying()) { nativeVideo(true); clearInterval(poll); } } catch (e) { clearInterval(poll); } }, 300);
-}
-
-/* ================= settings: five worlds outside the window, ← / → on the remote ================= */
-const SETTINGS = [['zomer', 'Zomertuin'], ['lente', 'Lente'], ['gouden', 'Gouden uur'], ['herfst', 'Herfst'], ['winter', 'Winter']];
-let setting = (() => { const s = LS('lr:setting'); return SETTINGS.some(x => x[0] === s) ? s : 'zomer'; })();
-const toastEl = document.createElement('div');
-toastEl.style.cssText = 'position:fixed;left:50%;bottom:6vh;transform:translateX(-50%);z-index:40;padding:1.4vh 3vh;border-radius:4vh;background:rgba(248,239,229,.92);color:#3b2a20;font:700 3vh "Inter Tight",system-ui,sans-serif;box-shadow:0 1vh 3vh rgba(60,35,20,.25);opacity:0;transition:opacity .4s;pointer-events:none';
-document.body.appendChild(toastEl);
-function toast(txt) { toastEl.textContent = txt; toastEl.style.opacity = 1; clearTimeout(toast.t); toast.t = setTimeout(() => toastEl.style.opacity = 0, 2200); }
-const asset = (k) => `${k}_${setting}.${k === 'lr_still' ? 'webp' : k === 'lr_arms' ? 'png' : 'mp4'}?v=${V}`;
-function applySetting(first) {
-  const src = asset('lr_still');
-  woofEls.forEach(e => { e.style.backgroundImage = `url(${src})`; });
-  armsEl.src = asset('lr_arms');
-  if (first) { stillEl.src = src; }
-  else {   // crossfade to the new world
-    const nx = stillEl.cloneNode(); nx.style.opacity = 0; nx.style.transition = 'opacity .9s'; nx.style.visibility = '';
-    nx.onload = () => { stillEl.after(nx); requestAnimationFrame(() => nx.style.opacity = 1); setTimeout(() => { stillEl.src = src; nx.remove(); }, 1000); };
-    nx.src = src;
-  }
-  if (window.LRNative && LRNative.setVideo) { nativeVideo(false); try { LRNative.setVideo(`lr_loop_${setting}.mp4?v=${V}`); } catch (e) {} watchNative(); }
-}
-function stepSetting(d) {
-  const i = SETTINGS.findIndex(x => x[0] === setting); setting = SETTINGS[(i + d + SETTINGS.length) % SETTINGS.length][0];
-  LS('lr:setting', setting); applySetting(false); toast(SETTINGS.find(x => x[0] === setting)[1]);
-}
-addEventListener('keydown', e => { if (e.key === 'ArrowRight') { stepSetting(1); e.preventDefault(); } if (e.key === 'ArrowLeft') { stepSetting(-1); e.preventDefault(); } });
+if (window.LRNative && LRNative.setVideo) { try { LRNative.setVideo(`lr_loop.mp4?v=${V}`); } catch (e) {} }   // newer TV app waits for the page to pick the video
+if (window.LRNative) { const poll = setInterval(() => { try { if (LRNative.videoPlaying()) { nativeVideo(true); clearInterval(poll); } } catch (e) { clearInterval(poll); } }, 400); }
 // ↓ on the remote: a small meter that shows how smooth the TV runs
 const meterEl = document.createElement('div');
 meterEl.style.cssText = 'position:fixed;right:2vw;top:2vh;z-index:50;padding:1vh 1.4vh;border-radius:1vh;background:rgba(20,14,10,.72);color:#fff;font:600 2.2vh/1.35 system-ui,sans-serif;display:none;white-space:pre';
@@ -209,10 +180,10 @@ const TL = new THREE.TextureLoader();
 const imgReady = (e, src) => new Promise(res => { e.onload = res; e.onerror = res; e.src = src; });
 let live = false;
 const ready = Promise.all([
-  imgReady(stillEl, asset('lr_still')), imgReady(armsEl, asset('lr_arms')),
+  imgReady(stillEl, `lr_still.webp?v=${V}`), imgReady(armsEl, `lr_arms.png?v=${V}`), imgReady(cityEl, `lr_city.png?v=${V}`), imgReady(treesEl.firstChild, `lr_trees.png?v=${V}`),
 ]).then(() => {
-  [cloudsEl, cityEl, treesEl, ...rayEls].forEach(e => e.style.display = 'none');   // the outside is rendered in 3D now
-  applySetting(true);
+  cloudsEl.firstChild.style.backgroundImage = `url(lr_clouds.png?v=${V})`;
+  woofEls.forEach(e => { e.style.backgroundImage = `url(lr_still.webp?v=${V})`; });
   LS('lr:video', '0');   // photo mode only
   resize(); buildDecks(); buildLife(); live = true; setReady(); loadEl && loadEl.remove();
 });
