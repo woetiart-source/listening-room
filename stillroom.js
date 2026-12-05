@@ -87,7 +87,7 @@ function watchNative() {
 
 /* ================= rooms: the same DJ set in six rooms, ← / → on the remote ================= */
 const ROOMS = [['bieb', 'Bibliotheek'], ['zolder', 'Zolderstudio'], ['platenzaak', 'Platenzaak'], ['kissa', 'Jazz kissa'], ['industrieel', 'Betonloft'], ['loft', 'Stadsloft bij nacht']]
-  .filter(r => ['bieb', 'zolder', 'platenzaak', 'kissa'].includes(r[0]));   // rooms that are rendered so far
+  .filter(r => ['bieb', 'zolder', 'platenzaak', 'kissa', 'industrieel'].includes(r[0]));   // rooms that are rendered so far
 let room = (() => { const s = LS('lr:room'); return ROOMS.some(x => x[0] === s) ? s : 'bieb'; })();
 const toastEl = document.createElement('div');
 toastEl.style.cssText = 'position:fixed;left:50%;bottom:6vh;transform:translateX(-50%);z-index:40;padding:1.4vh 3vh;border-radius:4vh;background:rgba(248,239,229,.92);color:#3b2a20;font:700 3vh "Inter Tight",system-ui,sans-serif;box-shadow:0 1vh 3vh rgba(60,35,20,.25);opacity:0;transition:opacity .4s;pointer-events:none';
