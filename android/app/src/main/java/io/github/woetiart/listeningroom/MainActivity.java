@@ -25,7 +25,8 @@ import android.widget.FrameLayout;
 public class MainActivity extends Activity {
     private static final String BASE = "https://woetiart-source.github.io/listening-room/";
     private static final String URL = BASE + "?tv=1";
-    private static final String VIDEO = BASE + "lr_loop.mp4";
+    private String video = null;          // chosen by the page (one loop per setting)
+    private SurfaceHolder holder = null;
     private WebView web;
     private SurfaceView surface;
     private MediaPlayer player;
@@ -34,6 +35,9 @@ public class MainActivity extends Activity {
     /** Lets the page ask whether the native room video is on screen (then it hides its own still). */
     public class Bridge {
         @JavascriptInterface public boolean videoPlaying() { return videoPlaying; }
+        @JavascriptInterface public void setVideo(String file) {
+            runOnUiThread(() -> { video = BASE + file; videoPlaying = false; if (holder != null) startVideo(holder); });
+        }
     }
 
     @Override
@@ -47,9 +51,9 @@ public class MainActivity extends Activity {
         surface = new SurfaceView(this);
         root.addView(surface, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         surface.getHolder().addCallback(new SurfaceHolder.Callback() {
-            @Override public void surfaceCreated(SurfaceHolder h) { startVideo(h); }
+            @Override public void surfaceCreated(SurfaceHolder h) { holder = h; if (video != null) startVideo(h); }
             @Override public void surfaceChanged(SurfaceHolder h, int f, int w, int hh) {}
-            @Override public void surfaceDestroyed(SurfaceHolder h) { stopVideo(); }
+            @Override public void surfaceDestroyed(SurfaceHolder h) { holder = null; stopVideo(); }
         });
 
         web = new WebView(this);
@@ -78,7 +82,7 @@ public class MainActivity extends Activity {
         stopVideo();
         try {
             player = new MediaPlayer();
-            player.setDataSource(this, Uri.parse(VIDEO));
+            player.setDataSource(this, Uri.parse(video));
             player.setDisplay(h);
             player.setLooping(true);
             player.setVolume(0f, 0f);
